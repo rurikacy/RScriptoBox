@@ -43,6 +43,6 @@ respective upstream terms. Interpreter discovery and installation do not change
 those terms. User-imported scripts and packages retain their authors' licenses.
 
 Screenshots / 截图
-The three UI screenshots in docs/screenshots were supplied by the project
+The five UI screenshots in docs/screenshots were supplied by the project
 maintainer for the README. Existing redactions were preserved without alteration.
 They show the application interface, not bundled interpreter software.

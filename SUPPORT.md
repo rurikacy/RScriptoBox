@@ -12,7 +12,7 @@
 | 内置终端无法输入 | 点击终端获得焦点；日志回放是只读的，运行中选择“返回实时”。已结束任务不能继续输入。 |
 | 迁移后文件或模块找不到 | 只自动复制入口脚本。将资源放进副本目录，修正外部绝对路径，重新绑定解释器并重建 venv。 |
 | 原脚本修改未同步 | 工作台使用独立副本；编辑副本或使用“重新导入副本”。 |
-| 删除管理记录后文件仍在 | 属于预期行为，原文件和副本均保留，避免误删用户资料。 |
+| 删除管理记录后文件仍在 | 删除默认仅移除记录；可勾选删除副本、原始文件或历史，也可在设置中清理副本或恢复脚本。 |
 | 字体偏小 | 在偏好设置中选择 18px 或 20px，也可使用 Windows 显示缩放。 |
 | 无法用外部编辑器打开 | 配置 Windows 对应文件类型的 edit 关联；程序不会回退到可能执行脚本的默认打开动作。 |
 | 安装取消后仍有进程 | 外部安装器可能继续运行；确认关闭后重新检测，再解除未决安装状态。 |
@@ -36,7 +36,7 @@
 | Terminal does not accept input | Click it to focus. Saved logs are read-only; return to live output for running tasks. Finished tasks cannot receive input. |
 | Files/modules missing after a move | Only the entry script is copied automatically. Add resources to its folder, fix external absolute paths, rebind interpreters and recreate venvs. |
 | Original changes are not reflected | Edit the workspace copy or use Reimport copy. |
-| Files remain after record removal | Expected: originals and workspace copies are retained to avoid accidental data loss. |
+| Files remain after record removal | Deletion defaults to removing the record only. Select the workspace/original/history checkboxes to delete those assets, or use Clean up copies / Recover scripts in Preferences. |
 | Text is too small | Select 18px or 20px in Preferences, or use Windows display scaling. |
 | External editor does not open | Configure the file type's Windows edit association; the app does not fall back to an action that could execute scripts. |
 | Installer continues after cancellation | External installers may continue; confirm they have exited, recheck runtimes and then clear pending installation state. |

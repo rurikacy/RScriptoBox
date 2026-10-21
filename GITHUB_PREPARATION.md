@@ -27,7 +27,7 @@ pwsh -File scripts/package-portable.ps1 -SkipBuild -OutputDirectory release/docu
 
 ## 文档维护
 
-`README.md` 与 `README_EN.md` 内容应同步。三张截图位于 `docs/screenshots/`，由维护者提供并保留原有打码；不要把 README 中的路径换成本机绝对路径。`docs/app-icon.png` 与 `src-tauri/icons/256.png` 一致，图标改变时同步。
+`README.md` 与 `README_EN.md` 内容应同步。五张截图位于 `docs/screenshots/`，由维护者提供并保留原有打码；不要把 README 中的路径换成本机绝对路径。`docs/app-icon.png` 与 `src-tauri/icons/256.png` 一致，图标改变时同步。
 
 `docs/licenses/dependencies.txt` 是 Windows Rust 依赖图与当前主机已安装 npm 包的源码/构建许可清单，包含开发工具，不应称为二进制链接分析。平台可选但未安装的 npm 包另列，不宣称已收齐它们的许可文本。
 

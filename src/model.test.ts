@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compatibleRuntime, filterScripts, limitLog, matchesRunState, parseCodes, runEncoding, secretSlots, selectTaskRuns, type Script } from './model.ts';
+import { compatibleRuntime, droppedFileInput, filterScripts, limitLog, matchesRunState, parseCodes, runEncoding, secretSlots, selectTaskRuns, type Script } from './model.ts';
+
+test('file drops quote spaced paths without submitting or allowing control input', () => {
+  assert.equal(droppedFileInput(['C:\\文件\\hello world.txt', 'D:\\a.py']), '"C:\\文件\\hello world.txt" D:\\a.py');
+  assert.throws(() => droppedFileInput(['C:\\evil\r\ncommand.py']));
+  assert.throws(() => droppedFileInput([]));
+});
 
 const sample: Script = { id: 'one', name: '数据库备份', path: 'C:\\脚本\\备份.py', description: '每周归档', tags: ['工具'], kind: 'python', exists: true, favorite: true, args: ['', { secretSlot: 'token', required: true }], env: { TOKEN: { secretSlot: 'token', required: false } }, runtimeId: null, environmentId: null, cwd: 'C:\\脚本', runMode: 'captured', timeoutSeconds: null, encoding: 'utf-8', successCodes: [0], trustedHash: null, createdAt: '', updatedAt: '', executionPolicy: null };
 test('script filters combine metadata, type, tags, favorite and presence', () => {

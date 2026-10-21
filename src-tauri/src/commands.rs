@@ -1,6 +1,7 @@
 use crate::{
     library,
     models::*,
+    package,
     runner::Runner,
     runtimes::{verify_runtime, RuntimeService},
     storage::Store,
@@ -85,8 +86,12 @@ async fn add_scripts(
     state: State<'_, AppState>,
     paths: Vec<String>,
 ) -> AppResult<serde_json::Value> {
-    let store = state.store.clone();
-    work(move || library::add(&store, paths)).await
+    let state = state.inner().clone();
+    work(move || {
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        library::add(&state.store, paths)
+    })
+    .await
 }
 #[tauri::command]
 async fn update_script(state: State<'_, AppState>, script: Script) -> AppResult<Script> {
@@ -99,7 +104,11 @@ async fn update_script(state: State<'_, AppState>, script: Script) -> AppResult<
     .await
 }
 #[tauri::command]
-async fn remove_script(state: State<'_, AppState>, id: String) -> AppResult<()> {
+async fn remove_script(
+    state: State<'_, AppState>,
+    id: String,
+    options: DeleteOptions,
+) -> AppResult<()> {
     let state = state.inner().clone();
     work(move || {
         let _gate = state.gate.lock().map_err(|e| e.to_string())?;
@@ -107,7 +116,7 @@ async fn remove_script(state: State<'_, AppState>, id: String) -> AppResult<()> 
         if state.runner.is_script_active(&id) {
             return Err("SCRIPT_BUSY: 请先结束此脚本的运行任务".into());
         }
-        state.store.remove_script(&id)
+        library::remove(&state.store, &id, &options)
     })
     .await
 }
@@ -205,6 +214,7 @@ async fn run_script(
         effective.cwd=cwd.to_string_lossy().into_owned();
         let runtime_id=effective.runtime_id.clone().ok_or("RUNTIME_MISSING: 请在脚本配置中选择运行环境")?;
         let saved:Runtime=state.store.get("runtimes",&runtime_id)?.ok_or("RUNTIME_MISSING: 运行环境记录不存在")?;
+        if saved.status!="ready" {return Err("RUNTIME_UNVERIFIED: 请先在环境中心检测或登记本机解释器".into());}
         if !library::compatible(&effective.kind,&saved.kind) { return Err("RUNTIME_UNSUPPORTED: 解释器与脚本类型不匹配".into()); }
         let mut runtime=verify_runtime(&saved.kind,Path::new(&saved.executable_path),"bound")?;
         if runtime.version!=saved.version || runtime.architecture!=saved.architecture {
@@ -347,8 +357,12 @@ async fn list_runtimes(state: State<'_, AppState>) -> AppResult<Vec<Runtime>> {
 }
 #[tauri::command]
 async fn refresh_runtimes(state: State<'_, AppState>) -> AppResult<Vec<Runtime>> {
-    let service = state.runtimes.clone();
-    work(move || service.discover()).await
+    let state = state.inner().clone();
+    work(move || {
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        state.runtimes.discover()
+    })
+    .await
 }
 #[tauri::command]
 async fn register_runtime(
@@ -356,8 +370,12 @@ async fn register_runtime(
     kind: String,
     path: String,
 ) -> AppResult<Runtime> {
-    let service = state.runtimes.clone();
-    work(move || service.register(&kind, &path)).await
+    let state = state.inner().clone();
+    work(move || {
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        state.runtimes.register(&kind, &path)
+    })
+    .await
 }
 #[tauri::command]
 async fn list_environments(state: State<'_, AppState>) -> AppResult<Vec<Environment>> {
@@ -441,9 +459,10 @@ async fn get_settings(state: State<'_, AppState>) -> AppResult<Settings> {
 }
 #[tauri::command]
 async fn update_settings(state: State<'_, AppState>, settings: Settings) -> AppResult<Settings> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     work(move || {
-        store.save_settings(&settings)?;
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        state.store.save_settings(&settings)?;
         Ok(settings)
     })
     .await
@@ -452,6 +471,65 @@ async fn update_settings(state: State<'_, AppState>, settings: Settings) -> AppR
 async fn backup_database(state: State<'_, AppState>, path: String) -> AppResult<()> {
     let store = state.store.clone();
     work(move || store.backup(&library::local_path(&path, false)?)).await
+}
+#[tauri::command]
+async fn list_local_copies(state: State<'_, AppState>) -> AppResult<Vec<LocalCopy>> {
+    let state = state.inner().clone();
+    work(move || {
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        library::local_copies(&state.store)
+    })
+    .await
+}
+#[tauri::command]
+async fn maintain_local_copies(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    recover: bool,
+    options: DeleteOptions,
+) -> AppResult<serde_json::Value> {
+    let state = state.inner().clone();
+    work(move || {
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        idle(&state)?;
+        if state.runtimes.has_mutation_lock()? {
+            return Err("请先完成未决安装复检".into());
+        }
+        library::maintain_copies(&state.store, &ids, recover, &options)
+    })
+    .await
+}
+#[tauri::command]
+async fn export_data_package(
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<serde_json::Value> {
+    let state = state.inner().clone();
+    work(move || {
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        idle(&state)?;
+        if state.runtimes.has_mutation_lock()? {
+            return Err("请先完成未决安装复检".into());
+        }
+        package::export(&state.store, &library::local_path(&path, false)?)
+    })
+    .await
+}
+#[tauri::command]
+async fn import_data_package(
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<serde_json::Value> {
+    let state = state.inner().clone();
+    work(move || {
+        let _gate = state.gate.lock().map_err(|e| e.to_string())?;
+        idle(&state)?;
+        if state.runtimes.has_mutation_lock()? {
+            return Err("请先完成未决安装复检".into());
+        }
+        package::import(&state.store, &library::local_path(&path, true)?)
+    })
+    .await
 }
 #[tauri::command]
 async fn restore_database(
@@ -590,6 +668,7 @@ pub fn launch() {
             run_script,stop_run,write_terminal_input,resize_terminal,ack_run_output,list_runs,read_run_log,export_run_log,list_runtimes,refresh_runtimes,register_runtime,
             list_environments,plan_runtime_install,start_runtime_install,list_install_jobs,read_install_log,cancel_runtime_install,recheck_install,
             create_python_environment,install_requirements,get_settings,update_settings,backup_database,restore_database,
+            list_local_copies,maintain_local_copies,export_data_package,import_data_package,
             app_info,open_data_directory,open_official_page
         ])
         .run(tauri::generate_context!())

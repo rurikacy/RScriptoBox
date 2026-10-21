@@ -19,19 +19,24 @@
 
 **RScriptoBox** 使用 Rust、Tauri 2 和 Vue 3 构建，将 CMD / BAT、PowerShell、Python 脚本放在同一个工作台中管理。导入时创建脚本副本，绑定明确的解释器，配置参数与工作目录，在内置交互终端中执行并查看历史。
 
-应用采用暗色紫色界面与便携目录分发。运行发布版无需安装 Rust 或 Node.js；脚本解释器与 WebView2 是独立运行前提。当前界面语言为简体中文，文档提供中英文版本。
+应用采用灰黑底色、紫色点缀的紧凑界面与便携目录分发。运行发布版无需安装 Rust 或 Node.js；脚本解释器与 WebView2 是独立运行前提。当前界面语言为简体中文，文档提供中英文版本。
 
 ## 🖼️ 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/script-library.png" alt="RScriptoBox 0.2.0：暗色脚本库、分类筛选与运行配置入口" width="1120" />
+  <img src="docs/screenshots/script-library.png" alt="脚本库、分类筛选与运行配置入口" width="1120" />
 </p>
 
 <table>
-  <tr><th>环境中心</th><th>运行历史</th></tr>
+  <tr><th>任务与日志</th><th>环境中心</th></tr>
   <tr>
-    <td><img src="docs/screenshots/runtime-center.png" alt="检测并管理 CMD、PowerShell 与 Python 解释器" width="560" /></a></td>
-    <td><img src="docs/screenshots/run-history.png" alt="按结果和时间筛选执行记录，查看状态、耗时与退出码" width="560" /></a></td>
+    <td><img src="docs/screenshots/tasks-and-logs.png" alt="查看执行任务与交互终端日志" width="560" /></td>
+    <td><img src="docs/screenshots/runtime-center.png" alt="检测并管理 CMD、PowerShell 与 Python 解释器" width="560" /></td>
+  </tr>
+  <tr><th>运行历史</th><th>偏好设置</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/run-history.png" alt="按结果和时间筛选执行记录，查看状态、耗时与退出码" width="560" /></td>
+    <td><img src="docs/screenshots/settings.png" alt="调整运行偏好、管理日志、备份数据与清理脚本副本" width="560" /></td>
   </tr>
 </table>
 
@@ -46,11 +51,11 @@
 | **环境中心** | 检测或手动登记解释器；查看安装计划后准备 Python / PowerShell 7，安装后复检。 |
 | **Python 依赖** | 创建独立 venv，并明确选择 `requirements.txt` 安装依赖。 |
 | **任务与历史** | 查看实时输出、状态、耗时和退出码，回放或导出日志，停止受控任务树。 |
-| **显示与数据** | 默认 16px 正文，可选 14 / 16 / 18 / 20px，支持 DPI 缩放；便携数据、数据库备份与恢复。 |
+| **显示与数据** | 默认 16px 正文，可选 14 / 16 / 18 / 20px，支持 DPI 缩放；完整 ZIP 数据包、数据库备份、脚本副本清理与恢复。 |
 
 ## 📥 快速开始
 
-1. 从 [Releases](https://github.com/rurikacy/RScriptoBox/releases/latest) 下载 `RScriptoBox-0.2.0-windows-x64-portable.zip`；源码仓库不包含发行 ZIP。
+1. 从 [Releases](https://github.com/rurikacy/RScriptoBox/releases/latest) 下载 `RScriptoBox-0.4.0-windows-x64-portable.zip`；源码仓库不包含发行 ZIP。
 2. 解压到可写的本地目录，保留 `RScriptoBox.exe` 旁的 `portable.flag`，双击程序启动。
 3. 在 **环境中心** 检测已有解释器，缺失时查看安装计划，或手动登记实际解释器路径。
 4. 在 **脚本库** 添加脚本，打开 **配置** 绑定运行环境，再点击 **运行脚本**。
@@ -70,14 +75,17 @@ CMD 与 Windows PowerShell 5.1 属于系统组件，应用只检测、不替换�
 
 ### 脚本副本
 
-导入仅复制入口脚本，不自动收集同目录资源或依赖。通过 **打开所在目录** 将关联文件放入副本目录；默认工作目录就是该目录。原文件后续修改不会自动同步，**重新导入副本** 会创建新版本并保留旧副本。移除管理记录不会删除原文件或工作台副本。
+导入仅复制入口脚本，不自动收集同目录资源或依赖。通过 **打开所在目录** 将关联文件放入副本目录；默认工作目录就是该目录。原文件后续修改不会自动同步，**重新导入副本** 会创建新版本并保留旧副本。删除时默认仅移除管理记录，可分别勾选删除工作台副本、原始文件及历史日志；设置中可清理残留副本或恢复脚本。
 
 ### 升级与跨设备使用
 
-- **升级已有便携版：** 退出程序并备份整个旧目录，将新包中的 EXE 替换到原目录，保留 `portable.flag` 和 `data`，避免改变已有 venv 的路径。
-- **移动或换设备：** 退出后复制整个便携目录，包含 `data`。脚本路径及位于 `data/scripts` 内的工作目录以相对路径保存；在目标设备重新检测并绑定解释器，重建 Python venv。
-- **旧版迁移：** 0.2.0 升级前备份数据库，复制仍可访问的旧脚本入口到工作台。源文件缺失或复制失败的记录需要重新导入。数据库升级至 schema 2，回退须使用升级前的完整目录备份。
-- **备份边界：** 数据库备份不包含脚本文件，不能代替整个 `data` 的备份。外部工作目录、绝对路径参数和系统依赖需在目标设备重新配置。
+- **同机升级：** 结束任务与环境安装，退出所有实例，备份整个旧目录。用新版 EXE 原位置替换，保留 `portable.flag` 与完整 `data`，避免已有 venv 路径变化。也可在新版首次启动前复制整个旧 `data` 到新版 EXE 旁，不要合并两个已有数据目录。
+- **换设备（推荐 ZIP）：** v0.2.0 用户先升级到 v0.4.0；在旧设备“偏好设置 → 导出数据包”保存 ZIP 到 `data` 之外，在新设备 v0.4.0 中导入。导入会替换目标数据，不是合并；替换前自动在 `data` 上级目录保存完整 ZIP 备份。
+- **迁移后检查：** 重新检测或登记解释器、按需重新绑定并重建 Python venv。ZIP 导入的原始入口文件放入 `data/originals`；外部工作目录会清空，绝对路径参数及外部关联资源需自行调整。首次运行需重新确认信任。
+- **直接复制：** 两端退出后也可复制整个便携目录（含完整 `data`），但不会自动收集 `data` 之外的原始文件或关联资源；解释器、外部路径和 venv 仍需配置。
+- **旧版与备份：** 旧数据库备份后升级至 schema 3，不要用 v0.2.0 打开升级后的 `data`。回退须恢复升级前的完整目录备份。数据库备份仅含配置和记录，不能代替完整 `data` 或 ZIP 数据包。
+
+完整步骤与本次变更见 [v0.4.0 中英文发布说明](docs/releases/v0.4.0.md)。数据包可能含脚本与日志敏感内容，请妥善保管。
 
 单独复制 EXE 时，应用默认使用当前用户应用数据目录；`--portable` 参数也能启用便携模式。常见问题与数据库恢复步骤见 [使用支持](SUPPORT.md)。
 

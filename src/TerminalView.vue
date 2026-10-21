@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { command } from './api';
+import { droppedFileInput } from './model';
 
 const props = defineProps<{ runId: string; text: string; interactive: boolean; fontSize: number; autoScroll: boolean }>();
 const emit = defineEmits<{ error: [message: string] }>();
@@ -51,7 +52,7 @@ async function send(data: string) {
   finally { sending = false; }
 }
 onMounted(() => {
-  terminal = new Terminal({ fontSize: props.fontSize, fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace', lineHeight: 1.2, cursorBlink: props.interactive, disableStdin: !props.interactive, scrollback: 10000, screenReaderMode: true, theme: { background: '#101218', foreground: '#e4e7ef', cursor: '#b69cff', selectionBackground: '#57447d', black: '#222632', red: '#f38b98', green: '#90d6aa', yellow: '#efd28c', blue: '#93b9f7', magenta: '#c0a2f3', cyan: '#86d3dd', white: '#e4e7ef' } });
+  terminal = new Terminal({ fontSize: props.fontSize, fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace', lineHeight: 1.2, cursorBlink: props.interactive, disableStdin: !props.interactive, scrollback: 10000, screenReaderMode: true, theme: { background: '#141414', foreground: '#e5e5e5', cursor: '#b69cff', selectionBackground: '#57447d', black: '#262626', red: '#f38b98', green: '#90d6aa', yellow: '#efd28c', blue: '#93b9f7', magenta: '#c0a2f3', cyan: '#86d3dd', white: '#e4e7ef' } });
   // Script output must not open browser windows through OSC 8 links.
   terminal.options.linkHandler = { activate: () => {} };
   terminal.loadAddon(fit);
@@ -71,7 +72,12 @@ function plainText() {
   if (!buffer) return '';
   return Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index)?.translateToString(true) || '').join('\n').trimEnd();
 }
-defineExpose({ plainText });
+async function dropFiles(paths: string[]) {
+  if (!props.interactive) throw new Error('当前终端不可输入，请选择正在运行的实时任务。');
+  await send(droppedFileInput(paths));
+  terminal?.focus();
+}
+defineExpose({ plainText, dropFiles });
 </script>
 
 <template><div ref="host" class="interactive-terminal" :aria-label="interactive ? '交互终端，点击后可直接键入' : '终端输出回放'"></div></template>

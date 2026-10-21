@@ -1,6 +1,6 @@
 {
   "name": "rscriptobox",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "license": "Unlicense",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --experimental-strip-types --test src/model.test.ts",
+    "test": "node --experimental-strip-types --test src/model.test.ts tests/permissions.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

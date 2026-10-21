@@ -4,7 +4,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Box, Check, CheckCheck, ChevronRight, Clock3, Code2, Copy, Download, ExternalLink, FileCode2, Files, Folder, FolderOpen, HardDrive, Heart, History, Info, LayoutGrid, List, LoaderCircle, MoreHorizontal, Pause, Play, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, TriangleAlert, Upload, X, Zap } from 'lucide-vue-next';
 const TerminalView = defineAsyncComponent(() => import('./TerminalView.vue'));
 import { api, command, desktop, pickDirectory, pickFiles, pickSave } from './api';
-import { activeStates, compatibleRuntime, filterScripts, kindNames, labelState, limitLog, matchesRunState, parseCodes, pendingInstallStates, runEncoding, secretSlots, selectTaskRuns, type AppInfo, type Environment, type InputValue, type InstallJob, type InstallPlan, type Run, type RunEvent, type Runtime, type Script, type Settings } from './model';
+import { activeStates, compatibleRuntime, filterScripts, kindNames, labelState, limitLog, matchesRunState, parseCodes, pendingInstallStates, runEncoding, secretSlots, selectTaskRuns, type AppInfo, type DeleteOptions, type LocalCopy, type Environment, type InputValue, type InstallJob, type InstallPlan, type Run, type RunEvent, type Runtime, type Script, type Settings } from './model';
 
 type Page = 'library' | 'tasks' | 'environments' | 'history' | 'settings';
 const page = ref<Page>('library');
@@ -22,7 +22,7 @@ const runtimes = ref<Runtime[]>([]);
 const environments = ref<Environment[]>([]);
 const runs = ref<Run[]>([]);
 const jobs = ref<InstallJob[]>([]);
-const appInfo = ref<AppInfo>({ version: '0.2.0', dataDir: '', portable: false, elevated: false });
+const appInfo = ref<AppInfo>({ version: '0.4.0', dataDir: '', portable: false, elevated: false });
 const settings = ref<Settings>({ maxConcurrent: 4, retentionDays: 30, logLimitMib: 20, totalLogMib: 500, defaultMode: 'terminal', defaultEncoding: 'system' });
 const loading = ref(false);
 const busy = ref(false);
@@ -39,6 +39,21 @@ const terminalView = ref<InstanceType<typeof TerminalView>>();
 const searchInput = ref<HTMLInputElement>();
 const dragOver = ref(false);
 const moreMenu = ref<string | null>(null);
+const menuPosition = ref({ left: '0px', top: '0px' });
+async function toggleMore(id: string, event: MouseEvent) {
+  const button = event.currentTarget as HTMLElement;
+  if (moreMenu.value === id) { moreMenu.value = null; return; }
+  const rect = button.getBoundingClientRect();
+  moreMenu.value = id;
+  await nextTick();
+  const menu = document.querySelector<HTMLElement>('.dropdown-menu');
+  if (!menu) return;
+  menuPosition.value = {
+    left: `${Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8))}px`,
+    top: `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`,
+  };
+}
+function closeMenu() { moreMenu.value = null; }
 const allTags = computed(() => [...new Set(scripts.value.flatMap(s => s.tags))].sort());
 const visibleScripts = computed(() => filterScripts(scripts.value, search.value, typeFilter.value, tagFilter.value, favoriteOnly.value, fileFilter.value));
 const libraryPage = ref(0);
@@ -97,7 +112,13 @@ function statusClass(state: string) {
   return ['ready', 'available', 'verified', 'succeeded', 'success', 'clean'].includes(state) ? 'good' : ['failed', 'start_failed', 'spawn_failed', 'unavailable', 'missing'].includes(state) ? 'bad' : activeStates.has(state) || ['installing', 'creating', 'verifying'].includes(state) ? 'working' : 'neutral';
 }
 const confirmation = ref<{ title: string; message: string; label: string; danger: boolean; action: () => Promise<void> } | null>(null);
-function confirm(title: string, message: string, label: string, action: () => Promise<void>, danger = false) { confirmation.value = { title, message, label, action, danger }; }
+const deleteOptions = ref<DeleteOptions | null>(null);
+const copyOptions = ref<DeleteOptions>({ workspace: true, source: false, history: false });
+const copiesDialog = ref<'cleanup' | 'recover' | null>(null);
+const localCopies = ref<LocalCopy[]>([]);
+const selectedCopies = ref<string[]>([]);
+function deletionDefaults(): DeleteOptions { return { workspace: false, source: false, history: false }; }
+function confirm(title: string, message: string, label: string, action: () => Promise<void>, danger = false) { deleteOptions.value = null; confirmation.value = { title, message, label, action, danger }; }
 async function acceptConfirmation() {
   const current = confirmation.value;
   if (!current) return;
@@ -122,11 +143,14 @@ async function toggleFavorite(script: Script) {
 }
 function removeScript(script: Script) {
   moreMenu.value = null;
-  confirm('从脚本库移除', `确定移除“${script.name}”的管理记录吗？工作台副本、原始文件和运行历史会保留。`, '移除记录', async () => {
-    await command('remove_script', { id: script.id });
+  confirm('删除脚本', `确定从脚本库移除“${script.name}”吗？勾选要同时删除的内容；不勾选时仅移除库中记录。\n\n副本：${script.path}\n原始文件：${script.sourcePath || '无'}`, '确认删除', async () => {
+    await command('remove_script', { id: script.id, options: toRaw(deleteOptions.value || deletionDefaults()) });
     scripts.value = scripts.value.filter(s => s.id !== script.id);
-    toast('已移除记录，文件保留。');
+    runs.value = await api.runs();
+    if (!runs.value.some(r => r.id === selectedRunId.value)) { selectedRunId.value = ''; runLog.value = ''; }
+    toast('已移除脚本，并删除所勾选的内容。');
   }, true);
+  deleteOptions.value = deletionDefaults();
 }
 async function relocate(script: Script) {
   moreMenu.value = null;
@@ -405,10 +429,58 @@ async function restoreDatabase() {
     if (paths[0]) confirm('恢复数据库', '恢复会替换当前配置与历史记录。请先备份当前数据、停止活动任务，并完成未决安装的复检。源脚本和系统环境不会包含在备份中。', '恢复备份', async () => { await command('restore_database', { path: paths[0] }); await refresh(); toast('数据库已恢复。'); }, true);
   });
 }
+async function scanCopies(mode: 'cleanup' | 'recover') {
+  busy.value = true;
+  await perform(async () => {
+    localCopies.value = (await command<LocalCopy[]>('list_local_copies')).filter(c => mode !== 'recover' || c.recoverable);
+    selectedCopies.value = localCopies.value.map(c => c.id);
+    copyOptions.value = { workspace: true, source: false, history: false };
+    copiesDialog.value = mode;
+  });
+  busy.value = false;
+}
+async function maintainCopies() {
+  const recover = copiesDialog.value === 'recover';
+  busy.value = true;
+  await perform(async () => {
+    const result = await command<{ count: number; errors: string[] }>('maintain_local_copies', { ids: selectedCopies.value, recover, options: toRaw(copyOptions.value) });
+    await refresh();
+    result.errors.forEach(message => toast(message, true));
+    toast(`已${recover ? '恢复' : '清理'} ${result.count} 项。`);
+    localCopies.value = (await command<LocalCopy[]>('list_local_copies')).filter(c => !recover || c.recoverable);
+    selectedCopies.value = [];
+  });
+  busy.value = false;
+}
+async function exportPackage() {
+  await perform(async () => {
+    const path = await pickSave('导出完整数据包', `RScriptoBox-${new Date().toLocaleDateString('sv-SE')}.zip`, 'zip');
+    if (!path) return;
+    busy.value = true;
+    try {
+      const result = await command<{ warnings: string[]; scripts: number }>('export_data_package', { path });
+      confirm('数据包已导出', `已导出 ${result.scripts} 个脚本。保存位置：${path}${result.warnings.length ? '\n\n以下文件缺失，未包含在数据包中：\n' + result.warnings.join('\n') : ''}`, '完成', async () => {});
+    } finally { busy.value = false; }
+  });
+}
+async function importPackage() {
+  await perform(async () => {
+    const paths = await pickFiles('选择 RScriptoBox 数据包', ['zip']);
+    if (!paths[0]) return;
+    confirm('导入数据包', '导入会替换当前脚本库、设置和历史记录，并自动保存当前完整数据包以供恢复。外部原始文件将恢复到 data/originals，不会写回旧设备路径。导入后请检测解释器并重建 Python 虚拟环境。', '导入并替换', async () => {
+      const result = await command<{ scripts: number; backup: string }>('import_data_package', { path: paths[0] });
+      selectedRunId.value = ''; runLog.value = ''; editing.value = null;
+      await refresh();
+      toast(`已导入 ${result.scripts} 个脚本。原数据备份：${result.backup}`);
+    }, true);
+  });
+}
 async function official(product: string) { await perform(() => command('open_official_page', { product })); }
-function closeOverlays() { moreMenu.value = null; if (!busy.value) { editing.value = null; registerDialog.value = false; installPlan.value = null; venvDialog.value = false; selectedJob.value = null; pendingRun.value = null; secretValues.value = {}; confirmation.value = null; } }
+function closeOverlays() { moreMenu.value = null; if (!busy.value) { copiesDialog.value = null; editing.value = null; registerDialog.value = false; installPlan.value = null; venvDialog.value = false; selectedJob.value = null; pendingRun.value = null; secretValues.value = {}; confirmation.value = null; } }
 function keyboard(event: KeyboardEvent) {
   if ((event.target as HTMLElement)?.closest('.interactive-terminal')) return;
+  // Let the native picker consume Escape before dismissing its parent dialog.
+  if (event.key === 'Escape' && CSS.supports('selector(select:open)') && document.querySelector('select:open')) return;
   if (event.key === 'Escape') closeOverlays();
   if (!hasOverlay.value && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); page.value = 'library'; void nextTick(() => searchInput.value?.focus()); }
   if (!hasOverlay.value && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') { event.preventDefault(); void addScripts(); }
@@ -420,8 +492,8 @@ function keyboard(event: KeyboardEvent) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
 }
-const hasOverlay = computed(() => !!(editing.value || registerDialog.value || installPlan.value || venvDialog.value || selectedJob.value || pendingRun.value || confirmation.value));
-watch([editing, registerDialog, installPlan, venvDialog, selectedJob, pendingRun, confirmation], async () => {
+const hasOverlay = computed(() => !!(copiesDialog.value || editing.value || registerDialog.value || installPlan.value || venvDialog.value || selectedJob.value || pendingRun.value || confirmation.value));
+watch([copiesDialog, editing, registerDialog, installPlan, venvDialog, selectedJob, pendingRun, confirmation], async () => {
   if (hasOverlay.value) { await nextTick(); const overlay = document.querySelector('.confirm-overlay') || document.querySelector('.modal-overlay') || document.querySelector('.drawer-overlay'); overlay?.querySelector<HTMLElement>('input, select, button')?.focus(); }
 });
 let polling: ReturnType<typeof setInterval>;
@@ -447,6 +519,8 @@ async function poll() {
 }
 onMounted(async () => {
   document.addEventListener('keydown', keyboard);
+  window.addEventListener('scroll', closeMenu, true);
+  window.addEventListener('resize', closeMenu);
   await refresh();
   clockTick = setInterval(() => { clock.value = Date.now(); }, 1000);
   if (desktop) {
@@ -459,13 +533,22 @@ onMounted(async () => {
     }, 100);
     await perform(async () => {
       unlistenDrop = await getCurrentWebviewWindow().onDragDropEvent(event => {
-        dragOver.value = event.payload.type === 'over' || event.payload.type === 'enter';
-        if (event.payload.type === 'drop') { const paths = event.payload.paths; dragOver.value = false; void perform(() => addPaths(paths)); }
+        const payload = event.payload;
+        dragOver.value = !hasOverlay.value && page.value === 'library' && (payload.type === 'over' || payload.type === 'enter');
+        if (payload.type !== 'drop') return;
+        dragOver.value = false;
+        if (hasOverlay.value || busy.value) return;
+        if (page.value === 'library') { void perform(() => addPaths(payload.paths)); return; }
+        if (page.value === 'tasks') {
+          const target = document.elementFromPoint(payload.position.x / window.devicePixelRatio, payload.position.y / window.devicePixelRatio);
+          if (target?.closest('.interactive-terminal') && terminalView.value) void perform(() => terminalView.value!.dropFiles(payload.paths));
+          else toast('请把文件拖到正在运行的内置终端中，路径将填入输入区；按回车后提交。');
+        }
       });
     });
   }
 });
-onUnmounted(() => { clearInterval(polling); clearInterval(clockTick); clearInterval(ackTick); unlistenDrop?.(); document.removeEventListener('keydown', keyboard); });
+onUnmounted(() => { clearInterval(polling); clearInterval(clockTick); clearInterval(ackTick); unlistenDrop?.(); document.removeEventListener('keydown', keyboard); window.removeEventListener('scroll', closeMenu, true); window.removeEventListener('resize', closeMenu); });
 </script>
 
 <template>
@@ -492,7 +575,7 @@ onUnmounted(() => { clearInterval(polling); clearInterval(clockTick); clearInter
             <div class="result-line"><span>{{ favoriteOnly ? '我的收藏' : '脚本集合' }}<b>{{ visibleScripts.length }}</b></span></div>
             <div v-if="visibleScripts.length" :class="['script-grid', { 'list-view': viewMode === 'list' }]">
               <article v-for="script in pageScripts" :key="script.id" :class="['script-card', { 'missing-card': !script.exists }]">
-                <div class="card-top"><span :class="['script-type-icon', script.kind]"><component :is="typeIcon(script.kind)" :size="24" :stroke-width="1.8" /></span><span :class="['type-label', script.kind]">{{ script.kind === 'cmd' ? (script.path.toLowerCase().endsWith('.bat') ? '.BAT' : '.CMD') : script.kind === 'python' ? '.PY' : '.PS1' }}</span><div class="card-top-actions"><button :class="['icon-button', 'heart-button', { loved: script.favorite }]" :title="script.favorite ? '取消收藏' : '收藏脚本'" :aria-label="script.favorite ? '取消收藏' : '收藏脚本'" @click="toggleFavorite(script)"><Heart :size="16" :fill="script.favorite ? 'currentColor' : 'none'" /></button><div class="menu-anchor"><button class="icon-button" aria-label="更多操作" title="更多操作" @click.stop="moreMenu = moreMenu === script.id ? null : script.id"><MoreHorizontal :size="19" /></button><div v-if="moreMenu === script.id" class="dropdown-menu" @click.stop><button @click="openConfig(script)"><SlidersHorizontal :size="15" />执行配置</button><button @click="scriptAction('open_script_location', script)"><FolderOpen :size="15" />打开所在目录</button><button @click="scriptAction('edit_script', script)"><FileCode2 :size="15" />使用系统编辑器</button><button @click="relocate(script)"><Folder :size="15" />重新导入副本</button><div class="menu-divider"></div><button class="danger-text" @click="removeScript(script)"><Trash2 :size="15" />移除管理记录</button></div></div></div></div>
+                <div class="card-top"><span :class="['script-type-icon', script.kind]"><component :is="typeIcon(script.kind)" :size="24" :stroke-width="1.8" /></span><span :class="['type-label', script.kind]">{{ script.kind === 'cmd' ? (script.path.toLowerCase().endsWith('.bat') ? '.BAT' : '.CMD') : script.kind === 'python' ? '.PY' : '.PS1' }}</span><div class="card-top-actions"><button :class="['icon-button', 'heart-button', { loved: script.favorite }]" :title="script.favorite ? '取消收藏' : '收藏脚本'" :aria-label="script.favorite ? '取消收藏' : '收藏脚本'" @click="toggleFavorite(script)"><Heart :size="16" :fill="script.favorite ? 'currentColor' : 'none'" /></button><div class="menu-anchor"><button class="icon-button" aria-label="更多操作" title="更多操作" :aria-expanded="moreMenu === script.id" @click.stop="toggleMore(script.id, $event)"><MoreHorizontal :size="19" /></button><Teleport to="body"><div v-if="moreMenu === script.id" class="dropdown-menu floating-menu" :style="menuPosition" @click.stop><button @click="openConfig(script)"><SlidersHorizontal :size="15" />执行配置</button><button @click="scriptAction('open_script_location', script)"><FolderOpen :size="15" />打开所在目录</button><button @click="scriptAction('edit_script', script)"><FileCode2 :size="15" />使用系统编辑器</button><button @click="relocate(script)"><Folder :size="15" />重新导入副本</button><div class="menu-divider"></div><button class="danger-text" @click="removeScript(script)"><Trash2 :size="15" />删除脚本</button></div></Teleport></div></div></div>
                 <div class="card-description"><button class="script-title" @click="openConfig(script)">{{ script.name }}</button><p v-if="script.description">{{ script.description }}</p></div>
                 <div class="tag-row"><span v-for="tag in script.tags.slice(0, 3)" :key="tag" class="tag" @click="tagFilter = tag">{{ tag }}</span></div>
                 <div class="script-file" :title="script.path"><FileCode2 :size="12" /><span>{{ script.path.split(/[\\/]/).pop() }}</span></div>
@@ -507,7 +590,7 @@ onUnmounted(() => { clearInterval(polling); clearInterval(clockTick); clearInter
         </template>
 
         <template v-else-if="page === 'tasks'">
-          <div class="tasks-layout"><aside class="task-list-panel"><div class="panel-label"><strong>执行任务</strong><span class="count-pill">{{ activeRuns.length }} 运行中</span></div><button v-for="run in visibleRuns" :key="run.id" :class="['task-item', { selected: selectedRunId === run.id }]" @click="openLog(run.id)"><span :class="['task-state-icon', statusClass(run.state)]"><LoaderCircle v-if="activeStates.has(run.state)" :size="16" class="spin" /><Check v-else-if="['succeeded', 'success'].includes(run.state)" :size="16" /><Square v-else :size="14" /></span><span><strong>{{ run.scriptName }}</strong><small>{{ formatDate(run.startedAt) }} · {{ duration(run) }}</small></span><span :class="['state-label', statusClass(run.state)]">{{ labelState(run.state) }}</span></button><div v-if="!runs.length" class="compact-empty"><Terminal :size="28" /><p>这里还没有任务</p><small>从脚本库运行一个脚本吧。</small></div></aside><section class="log-panel"><template v-if="selectedRun"><div class="log-heading"><div><h3>{{ selectedRun.scriptName }}</h3><span>{{ selectedRun.runtimePath }}</span></div><button v-if="activeStates.has(selectedRun.state)" class="button danger-outline" @click="stopRun(selectedRun)"><Square :size="13" fill="currentColor" />强制停止</button><span v-else :class="['status-badge', statusClass(selectedRun.state)]">{{ labelState(selectedRun.state) }}</span></div><div class="run-metadata"><span><Clock3 :size="13" />{{ duration(selectedRun) }}</span><span>退出码 <b>{{ selectedRun.rootExitCode ?? '—' }}</b></span><span>{{ selectedRun.runMode === 'console' ? '系统控制台' : selectedRun.runMode === 'terminal' ? '内置终端' : '旧版日志' }}</span><span v-if="selectedRun.logTruncated" class="warning-text">日志已截断</span></div><div v-if="selectedRun.reason" class="inline-warning"><TriangleAlert :size="15" />{{ selectedRun.reason }}</div><template v-if="selectedRun.runMode !== 'console'"><div class="log-toolbar"><select v-model="logEncoding" :disabled="selectedRun.runMode === 'terminal'" aria-label="日志编码" @change="openLog(selectedRunId, true)"><option value="utf-8">UTF-8</option><option value="system">系统代码页</option><option value="gb18030">GB18030</option></select><button class="text-button" @click="openLog(selectedRunId, true)"><RefreshCw :size="14" />重新读取</button><button v-if="logReplay && activeStates.has(selectedRun.state)" class="text-button" @click="openLog(selectedRunId)"><Zap :size="13" />返回实时</button><div class="spacer"></div><button :class="['icon-button', { active: !autoScroll }]" :title="autoScroll ? '暂停自动滚动（继续采集）' : '恢复自动滚动'" :aria-label="autoScroll ? '暂停自动滚动' : '恢复自动滚动'" @click="autoScroll = !autoScroll; scrollLog()"><Pause v-if="autoScroll" :size="16" /><Play v-else :size="16" /></button><button class="icon-button" title="复制当前显示日志" aria-label="复制日志" @click="copyLog"><Copy :size="15" /></button><button class="icon-button" title="导出完整日志" aria-label="导出日志" @click="exportLog(selectedRun)"><Download :size="16" /></button></div><TerminalView v-if="selectedRun.runMode === 'terminal'" :key="selectedRun.id" ref="terminalView" :run-id="selectedRun.id" :text="runLog" :interactive="activeStates.has(selectedRun.state) && !logReplay" :font-size="uiFontSize" :auto-scroll="autoScroll" @error="toast($event, true)" /><div v-else ref="logView" class="terminal-output" tabindex="0"><pre v-if="runLog">{{ runLog }}</pre><div v-else class="terminal-placeholder"><LoaderCircle v-if="logBusy" :size="20" class="spin" /><Terminal v-else :size="24" /><span>{{ logBusy ? '正在读取日志…' : activeStates.has(selectedRun.state) ? '等待脚本输出…' : '此任务没有保存的输出。' }}</span></div></div><div class="log-status"><span><span :class="['dot', activeStates.has(selectedRun.state) ? 'good-dot' : 'muted-dot']"></span>{{ logReplay ? '只读回放' : selectedRun.runMode === 'terminal' && activeStates.has(selectedRun.state) ? '点击终端输入 · Ctrl+C 中断' : autoScroll ? '自动滚动' : '滚动暂停' }}</span><button v-if="logHasMore" class="text-button" :disabled="logBusy" @click="nextLogPage">读取后续日志<ChevronRight :size="13" /></button><span v-else>最多显示最近 10,000 行</span></div></template><div v-else class="empty-state console-empty"><Terminal :size="38" /><h3>此任务在系统控制台中运行</h3><p>请在独立控制台窗口查看输出和进行交互。运行状态和退出码会保存在这里。</p></div></template><div v-else class="empty-state"><span class="empty-icon"><Terminal :size="30" /></span><h3>选择一个任务，查看执行详情</h3><p>实时输出、运行结果和历史日志都会呈现在这里。</p><button class="button primary" @click="page = 'library'"><LayoutGrid :size="15" />前往脚本库</button></div></section></div>
+          <div class="tasks-layout"><aside class="task-list-panel"><div class="panel-label"><strong>执行任务</strong><span class="count-pill">{{ activeRuns.length }} 运行中</span></div><button v-for="run in visibleRuns" :key="run.id" :class="['task-item', { selected: selectedRunId === run.id }]" @click="openLog(run.id)"><span :class="['task-state-icon', statusClass(run.state)]"><LoaderCircle v-if="activeStates.has(run.state)" :size="16" class="spin" /><Check v-else-if="['succeeded', 'success'].includes(run.state)" :size="16" /><Square v-else :size="14" /></span><span><strong>{{ run.scriptName }}</strong><small>{{ formatDate(run.startedAt) }} · {{ duration(run) }}</small></span><span :class="['state-label', statusClass(run.state)]">{{ labelState(run.state) }}</span></button><div v-if="!runs.length" class="compact-empty"><Terminal :size="28" /><p>这里还没有任务</p><small>从脚本库运行一个脚本吧。</small></div></aside><section class="log-panel"><template v-if="selectedRun"><div class="log-heading"><div><h3>{{ selectedRun.scriptName }}</h3><span>{{ selectedRun.runtimePath }}</span></div><button v-if="activeStates.has(selectedRun.state)" class="button danger-outline" @click="stopRun(selectedRun)"><Square :size="13" fill="currentColor" />强制停止</button><span v-else :class="['status-badge', statusClass(selectedRun.state)]">{{ labelState(selectedRun.state) }}</span></div><div class="run-metadata"><span><Clock3 :size="13" />{{ duration(selectedRun) }}</span><span>退出码 <b>{{ selectedRun.rootExitCode ?? '—' }}</b></span><span>{{ selectedRun.runMode === 'console' ? '系统控制台' : selectedRun.runMode === 'terminal' ? '内置终端' : '旧版日志' }}</span><span v-if="selectedRun.logTruncated" class="warning-text">日志已截断</span></div><div v-if="selectedRun.reason" class="inline-warning"><TriangleAlert :size="15" />{{ selectedRun.reason }}</div><template v-if="selectedRun.runMode !== 'console'"><div class="log-toolbar"><select v-model="logEncoding" :disabled="selectedRun.runMode === 'terminal'" aria-label="日志编码" @change="openLog(selectedRunId, true)"><option value="utf-8">UTF-8</option><option value="system">系统代码页</option><option value="gb18030">GB18030</option></select><button class="text-button" @click="openLog(selectedRunId, true)"><RefreshCw :size="14" />重新读取</button><button v-if="logReplay && activeStates.has(selectedRun.state)" class="text-button" @click="openLog(selectedRunId)"><Zap :size="13" />返回实时</button><div class="spacer"></div><button :class="['icon-button', { active: !autoScroll }]" :title="autoScroll ? '暂停自动滚动（继续采集）' : '恢复自动滚动'" :aria-label="autoScroll ? '暂停自动滚动' : '恢复自动滚动'" @click="autoScroll = !autoScroll; scrollLog()"><Pause v-if="autoScroll" :size="16" /><Play v-else :size="16" /></button><button class="icon-button" title="复制当前显示日志" aria-label="复制日志" @click="copyLog"><Copy :size="15" /></button><button class="icon-button" title="导出完整日志" aria-label="导出日志" @click="exportLog(selectedRun)"><Download :size="16" /></button></div><TerminalView v-if="selectedRun.runMode === 'terminal'" :key="selectedRun.id" ref="terminalView" :run-id="selectedRun.id" :text="runLog" :interactive="activeStates.has(selectedRun.state) && !logReplay" :font-size="uiFontSize" :auto-scroll="autoScroll" @error="toast($event, true)" /><div v-else ref="logView" class="terminal-output" tabindex="0"><pre v-if="runLog">{{ runLog }}</pre><div v-else class="terminal-placeholder"><LoaderCircle v-if="logBusy" :size="20" class="spin" /><Terminal v-else :size="24" /><span>{{ logBusy ? '正在读取日志…' : activeStates.has(selectedRun.state) ? '等待脚本输出…' : '此任务没有保存的输出。' }}</span></div></div><div class="log-status"><span><span :class="['dot', activeStates.has(selectedRun.state) ? 'good-dot' : 'muted-dot']"></span>{{ logReplay ? '只读回放' : selectedRun.runMode === 'terminal' && activeStates.has(selectedRun.state) ? '点击或拖入文件路径 · 回车提交 · Ctrl+C 中断' : autoScroll ? '自动滚动' : '滚动暂停' }}</span><button v-if="logHasMore" class="text-button" :disabled="logBusy" @click="nextLogPage">读取后续日志<ChevronRight :size="13" /></button><span v-else>最多显示最近 10,000 行</span></div></template><div v-else class="empty-state console-empty"><Terminal :size="38" /><h3>此任务在系统控制台中运行</h3><p>请在独立控制台窗口查看输出和进行交互。运行状态和退出码会保存在这里。</p></div></template><div v-else class="empty-state"><span class="empty-icon"><Terminal :size="30" /></span><h3>选择一个任务，查看执行详情</h3><p>实时输出、运行结果和历史日志都会呈现在这里。</p><button class="button primary" @click="page = 'library'"><LayoutGrid :size="15" />前往脚本库</button></div></section></div>
         </template>
 
         <template v-else-if="page === 'environments'">
@@ -523,7 +606,7 @@ onUnmounted(() => { clearInterval(polling); clearInterval(clockTick); clearInter
         </template>
 
         <template v-else-if="page === 'settings'">
-          <div class="surface settings-card font-setting"><label for="ui-font-size">界面字号</label><select id="ui-font-size" v-model.number="uiFontSize"><option :value="14">14 px</option><option :value="16">16 px（默认）</option><option :value="18">18 px</option><option :value="20">20 px</option></select></div><div class="settings-layout"><div class="settings-column"><section class="surface settings-card"><div class="settings-card-heading"><span class="overview-icon lilac"><SlidersHorizontal :size="20" /></span><div><h2>运行偏好</h2><p>新添加脚本的默认值，不改变已有绑定。</p></div></div><div class="setting-row"><label for="max-concurrent">同时运行任务上限<small>同一个脚本默认不允许重复运行</small></label><select id="max-concurrent" v-model.number="settings.maxConcurrent"><option v-for="n in 4" :key="n" :value="n">{{ n }} 个任务</option></select></div><div class="setting-row"><label for="default-mode">默认运行模式<small>内置终端支持输入与按键</small></label><select id="default-mode" v-model="settings.defaultMode"><option value="terminal">内置终端</option><option value="console">系统控制台</option></select></div></section><section class="surface settings-card"><div class="settings-card-heading"><span class="overview-icon sky"><HardDrive :size="20" /></span><div><h2>日志与存储</h2></div></div><div class="setting-row"><label for="retention">历史日志保留时间</label><div class="number-field"><input id="retention" v-model.number="settings.retentionDays" type="number" min="1" max="3650" /><span>天</span></div></div><div class="setting-row"><label for="log-limit">单次日志上限<small>达到上限后继续运行，停止保存新增输出</small></label><div class="number-field"><input id="log-limit" v-model.number="settings.logLimitMib" type="number" min="1" max="1024" /><span>MiB</span></div></div><div class="setting-row"><label for="total-log">日志总配额<small>优先清理最旧的已结束任务，不清理活动任务</small></label><div class="number-field"><input id="total-log" v-model.number="settings.totalLogMib" type="number" min="20" max="102400" /><span>MiB</span></div></div><div class="settings-save"><button class="button primary" :disabled="busy" @click="saveSettings"><Check :size="16" />保存偏好设置</button></div></section></div><div class="settings-column narrow"><section class="surface settings-card"><div class="settings-card-heading"><span class="overview-icon mint"><ShieldCheck :size="20" /></span><div><h2>数据备份</h2></div></div><p class="settings-note">数据库备份仅包含配置与记录。迁移工作台请复制整个程序目录及 data；脚本副本会随 data/scripts 保留。新设备需检测解释器并重建 venv。</p><div class="backup-buttons"><button class="button" @click="backupDatabase"><Download :size="16" />备份数据库</button><button class="button" @click="restoreDatabase"><Upload :size="16" />恢复备份</button></div></section><section class="surface settings-card"><h2>本地数据目录</h2><p class="data-path">{{ appInfo.dataDir || '正在读取…' }}</p><button class="text-button" @click="perform(() => command('open_data_directory'))"><FolderOpen :size="15" />打开数据目录<ArrowUpRight :size="13" /></button></section><section class="about-card"><span class="brand-icon"><Terminal :size="25" /></span><h3>RScriptoBox</h3><div><span>v{{ appInfo.version }}</span><span>Rust + Tauri 2</span><span>Windows x64</span></div></section></div></div>
+          <div class="surface settings-card font-setting"><label for="ui-font-size">界面字号</label><select id="ui-font-size" v-model.number="uiFontSize"><option :value="14">14 px</option><option :value="16">16 px（默认）</option><option :value="18">18 px</option><option :value="20">20 px</option></select></div><div class="settings-layout"><div class="settings-column"><section class="surface settings-card"><div class="settings-card-heading"><span class="overview-icon lilac"><SlidersHorizontal :size="20" /></span><div><h2>运行偏好</h2><p>新添加脚本的默认值，不改变已有绑定。</p></div></div><div class="setting-row"><label for="max-concurrent">同时运行任务上限<small>同一个脚本默认不允许重复运行</small></label><select id="max-concurrent" v-model.number="settings.maxConcurrent"><option v-for="n in 4" :key="n" :value="n">{{ n }} 个任务</option></select></div><div class="setting-row"><label for="default-mode">默认运行模式<small>内置终端支持输入与按键</small></label><select id="default-mode" v-model="settings.defaultMode"><option value="terminal">内置终端</option><option value="console">系统控制台</option></select></div></section><section class="surface settings-card"><div class="settings-card-heading"><span class="overview-icon sky"><HardDrive :size="20" /></span><div><h2>日志与存储</h2></div></div><div class="setting-row"><label for="retention">历史日志保留时间</label><div class="number-field"><input id="retention" v-model.number="settings.retentionDays" type="number" min="1" max="3650" /><span>天</span></div></div><div class="setting-row"><label for="log-limit">单次日志上限<small>达到上限后继续运行，停止保存新增输出</small></label><div class="number-field"><input id="log-limit" v-model.number="settings.logLimitMib" type="number" min="1" max="1024" /><span>MiB</span></div></div><div class="setting-row"><label for="total-log">日志总配额<small>优先清理最旧的已结束任务，不清理活动任务</small></label><div class="number-field"><input id="total-log" v-model.number="settings.totalLogMib" type="number" min="20" max="102400" /><span>MiB</span></div></div><div class="settings-save"><button class="button primary" :disabled="busy" @click="saveSettings"><Check :size="16" />保存偏好设置</button></div></section></div><div class="settings-column narrow"><section class="surface settings-card"><div class="settings-card-heading"><span class="overview-icon mint"><ShieldCheck :size="20" /></span><div><h2>数据备份</h2></div></div><p class="settings-note">完整数据包包含脚本库、工作台副本、可读取的原始文件、运行记录与日志。导入会替换当前数据并自动备份；新设备需检测解释器并重建 venv。数据库备份仅含配置和记录。</p><div class="backup-buttons"><button class="button primary" :disabled="busy || activeRuns.length > 0" @click="exportPackage"><Download :size="16" />导出数据包</button><button class="button" :disabled="busy || activeRuns.length > 0" @click="importPackage"><Upload :size="16" />导入数据包</button></div><p class="settings-note">数据包可能包含脚本中的密码与日志敏感内容，请妥善保管。导入导出前请结束运行任务与环境安装。</p><div class="backup-buttons"><button class="button" :disabled="busy" @click="backupDatabase"><Download :size="16" />备份数据库</button><button class="button" :disabled="busy" @click="restoreDatabase"><Upload :size="16" />恢复备份</button></div></section><section class="surface settings-card"><h2>脚本副本管理</h2><p class="settings-note">扫描已从脚本库移除的记录和未登记的工作台副本。清理前可选择文件与历史；恢复会优先使用工作台副本，缺失时读取原始文件。</p><div class="backup-buttons"><button class="button" :disabled="busy || activeRuns.length > 0" @click="scanCopies('cleanup')"><Trash2 :size="16" />清理副本</button><button class="button" :disabled="busy || activeRuns.length > 0" @click="scanCopies('recover')"><RefreshCw :size="16" />恢复脚本</button></div></section><section class="surface settings-card"><h2>本地数据目录</h2><p class="data-path">{{ appInfo.dataDir || '正在读取…' }}</p><button class="text-button" @click="perform(() => command('open_data_directory'))"><FolderOpen :size="15" />打开数据目录<ArrowUpRight :size="13" /></button></section><section class="about-card"><span class="brand-icon"><Terminal :size="25" /></span><h3>RScriptoBox</h3><div><span>v{{ appInfo.version }}</span><span>Rust + Tauri 2</span><span>Windows x64</span></div></section></div></div>
         </template>
       </div>
 
@@ -539,6 +622,7 @@ onUnmounted(() => { clearInterval(polling); clearInterval(clockTick); clearInter
     <div v-if="venvDialog" class="modal-overlay" @click.self="!busy && (venvDialog = false)"><form class="modal" @submit.prevent="createVenv"><div class="modal-heading"><span class="overview-icon lilac"><Box :size="23" /></span><button class="icon-button" type="button" aria-label="关闭" @click="venvDialog = false"><X :size="20" /></button></div><h2>创建 Python 专用环境</h2><p class="modal-description">在应用数据目录创建新的 venv，验证成功后才绑定脚本。原环境不会被删除或覆盖。</p><label class="form-field">目标脚本<select v-model="venvScript" required><option value="">选择 Python 脚本</option><option v-for="script in pythonScripts" :key="script.id" :value="script.id">{{ script.name }}</option></select></label><label class="form-field">基础解释器<select v-model="venvRuntime" required><option value="">选择已验证的 Python</option><option v-for="runtime in pythonRuntimes" :key="runtime.id" :value="runtime.id">Python {{ runtime.version }} · {{ runtime.architecture }} · {{ runtime.executablePath }}</option></select></label><div class="modal-footer"><button class="button" type="button" @click="venvDialog = false">取消</button><button class="button primary" type="submit" :disabled="busy || !venvScript || !venvRuntime"><Plus :size="15" />创建并验证</button></div></form></div>
     <div v-if="selectedJob" class="modal-overlay" @click.self="selectedJob = null"><section class="modal log-modal" role="dialog" aria-modal="true" aria-labelledby="install-log-title"><div class="modal-heading"><span class="overview-icon lilac"><Terminal :size="23" /></span><button class="icon-button" aria-label="关闭" @click="selectedJob = null"><X :size="20" /></button></div><h2 id="install-log-title">{{ selectedJob.target }}</h2><div class="install-log-meta"><span :class="['status-badge', statusClass(selectedJob.state)]">{{ labelState(selectedJob.state) }}</span><button class="text-button" @click="viewInstallLog(selectedJob)"><RefreshCw :size="14" />刷新日志</button></div><pre class="install-log-text">{{ installLog || '暂无诊断输出。' }}</pre><p class="modal-description">{{ selectedJob.message }}</p></section></div>
     <div v-if="pendingRun" class="modal-overlay" @click.self="!busy && (pendingRun = null, secretValues = {})"><form class="modal" @submit.prevent="submitSecrets"><div class="modal-heading"><span class="overview-icon lilac"><ShieldCheck :size="23" /></span><button type="button" class="icon-button" aria-label="关闭" @click="pendingRun = null; secretValues = {}"><X :size="20" /></button></div><h2>填写本次敏感输入</h2><p class="modal-description">{{ pendingRun.script.name }} · 输入值仅用于本次运行，不保存到配置或历史元数据。</p><label v-for="slot in currentSecretSlots" :key="slot.name" class="form-field">{{ slot.name }}<span v-if="slot.required" class="required-label">必填</span><input v-model="secretValues[slot.name]" type="password" :required="slot.required" autocomplete="off" placeholder="仅本次使用" /></label><div class="form-hint"><Info :size="16" /><span>命令行中的秘密可能被本机有权限的进程查看；脚本输出的秘密仍可能进入日志。</span></div><div class="modal-footer"><button type="button" class="button" @click="pendingRun = null; secretValues = {}">取消</button><button type="submit" class="button primary" :disabled="busy"><Play :size="14" />确认运行</button></div></form></div>
-    <div v-if="confirmation" class="modal-overlay confirm-overlay" @click.self="!busy && (confirmation = null)"><section class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><div class="modal-heading"><span :class="['overview-icon', confirmation.danger ? 'rose' : 'lilac']"><TriangleAlert v-if="confirmation.danger" :size="24" /><Info v-else :size="24" /></span><button class="icon-button" aria-label="关闭" :disabled="busy" @click="confirmation = null"><X :size="20" /></button></div><h2 id="confirm-title">{{ confirmation.title }}</h2><p class="confirm-message">{{ confirmation.message }}</p><div class="modal-footer"><button class="button" :disabled="busy" @click="confirmation = null">取消</button><button :class="['button', confirmation.danger ? 'danger' : 'primary']" :disabled="busy" @click="acceptConfirmation"><LoaderCircle v-if="busy" class="spin" :size="15" />{{ confirmation.label }}</button></div></section></div>
+    <div v-if="copiesDialog" class="modal-overlay" @click.self="!busy && (copiesDialog = null)"><section class="modal copies-modal" role="dialog" aria-modal="true" aria-labelledby="copies-title"><div class="modal-heading"><h2 id="copies-title">{{ copiesDialog === 'recover' ? '恢复脚本' : '清理副本' }}</h2><button class="icon-button" aria-label="关闭" :disabled="busy" @click="copiesDialog = null"><X :size="20" /></button></div><p class="settings-note">{{ copiesDialog === 'recover' ? '选择要恢复的脚本。已保留的配置和历史会重新关联；旧版本未登记的副本使用默认配置。' : '列出已移除记录和未登记副本；仍被其他脚本使用的文件会被保护。请选择项目与删除范围。' }}</p><div v-if="localCopies.length" class="copies-list"><label v-for="item in localCopies" :key="item.id" class="copy-choice"><input v-model="selectedCopies" type="checkbox" :value="item.id" :disabled="busy" /><span><strong>{{ item.name || '未命名副本' }}</strong><small>副本：{{ item.path }}</small><small v-if="item.sourcePath">原始文件：{{ item.sourcePath }}</small><small v-if="!item.recoverable">文件已缺失，仍可清理保留的历史</small></span></label></div><p v-else class="settings-note">没有{{ copiesDialog === 'recover' ? '可恢复的脚本' : '需要清理的副本' }}。</p><div v-if="copiesDialog === 'cleanup'" class="delete-choices"><label><input v-model="copyOptions.workspace" type="checkbox" :disabled="busy" />删除工作台副本及目录内文件</label><label><input v-model="copyOptions.source" type="checkbox" :disabled="busy" />删除所选记录的原始文件</label><label><input v-model="copyOptions.history" type="checkbox" :disabled="busy" />删除所选脚本的运行历史与日志</label><p class="warning-text">所选范围将永久删除。旧版本未登记的副本无法追溯原始文件。</p></div><div class="modal-footer"><button v-if="copiesDialog === 'recover'" class="button" :disabled="busy" @click="copiesDialog = null; addScripts()"><FolderOpen :size="16" />从文件选择恢复</button><button class="button" :disabled="busy" @click="copiesDialog = null">关闭</button><button :class="['button', copiesDialog === 'cleanup' ? 'danger' : 'primary']" :disabled="busy || !selectedCopies.length || (copiesDialog === 'cleanup' && !copyOptions.workspace && !copyOptions.source && !copyOptions.history)" @click="maintainCopies"><LoaderCircle v-if="busy" class="spin" :size="15" />{{ copiesDialog === 'recover' ? '恢复所选脚本' : '永久清理所选内容' }}</button></div></section></div>
+    <div v-if="confirmation" class="modal-overlay confirm-overlay" @click.self="!busy && (confirmation = null)"><section class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><div class="modal-heading"><span :class="['overview-icon', confirmation.danger ? 'rose' : 'lilac']"><TriangleAlert v-if="confirmation.danger" :size="24" /><Info v-else :size="24" /></span><button class="icon-button" aria-label="关闭" :disabled="busy" @click="confirmation = null"><X :size="20" /></button></div><h2 id="confirm-title">{{ confirmation.title }}</h2><p class="confirm-message">{{ confirmation.message }}</p><div v-if="deleteOptions" class="delete-choices"><label><input v-model="deleteOptions.workspace" type="checkbox" :disabled="busy" />删除本地工作台副本（包括副本目录中的关联文件）</label><label><input v-model="deleteOptions.source" type="checkbox" :disabled="busy" />删除原始文件</label><label><input v-model="deleteOptions.history" type="checkbox" :disabled="busy" />删除运行历史与日志</label><p class="warning-text">勾选内容将永久删除。</p></div><div class="modal-footer"><button class="button" :disabled="busy" @click="confirmation = null">取消</button><button :class="['button', confirmation.danger ? 'danger' : 'primary']" :disabled="busy" @click="acceptConfirmation"><LoaderCircle v-if="busy" class="spin" :size="15" />{{ confirmation.label }}</button></div></section></div>
   </div>
 </template>

@@ -9,5 +9,6 @@ commands.allow = [
   "list_environments", "plan_runtime_install", "start_runtime_install",
   "list_install_jobs", "read_install_log", "cancel_runtime_install", "recheck_install",
   "create_python_environment", "install_requirements", "get_settings", "update_settings",
-  "backup_database", "restore_database", "app_info", "open_data_directory", "open_official_page"
+  "backup_database", "restore_database", "app_info", "open_data_directory", "open_official_page",
+  "list_local_copies", "maintain_local_copies", "export_data_package", "import_data_package"
 ]

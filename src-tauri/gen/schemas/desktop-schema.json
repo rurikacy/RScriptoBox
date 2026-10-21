@@ -387,6 +387,12 @@
           "markdownDescription": "Enables the edit_script command without any pre-configured scope."
         },
         {
+          "description": "Enables the export_data_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-export-data-package",
+          "markdownDescription": "Enables the export_data_package command without any pre-configured scope."
+        },
+        {
           "description": "Enables the export_run_log command without any pre-configured scope.",
           "type": "string",
           "const": "allow-export-run-log",
@@ -397,6 +403,12 @@
           "type": "string",
           "const": "allow-get-settings",
           "markdownDescription": "Enables the get_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_data_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-data-package",
+          "markdownDescription": "Enables the import_data_package command without any pre-configured scope."
         },
         {
           "description": "Enables the install_requirements command without any pre-configured scope.",
@@ -417,6 +429,12 @@
           "markdownDescription": "Enables the list_install_jobs command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_local_copies command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-local-copies",
+          "markdownDescription": "Enables the list_local_copies command without any pre-configured scope."
+        },
+        {
           "description": "Enables the list_runs command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-runs",
@@ -433,6 +451,12 @@
           "type": "string",
           "const": "allow-list-scripts",
           "markdownDescription": "Enables the list_scripts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the maintain_local_copies command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-maintain-local-copies",
+          "markdownDescription": "Enables the maintain_local_copies command without any pre-configured scope."
         },
         {
           "description": "Enables the open_data_directory command without any pre-configured scope.",
@@ -597,6 +621,12 @@
           "markdownDescription": "Denies the edit_script command without any pre-configured scope."
         },
         {
+          "description": "Denies the export_data_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-export-data-package",
+          "markdownDescription": "Denies the export_data_package command without any pre-configured scope."
+        },
+        {
           "description": "Denies the export_run_log command without any pre-configured scope.",
           "type": "string",
           "const": "deny-export-run-log",
@@ -607,6 +637,12 @@
           "type": "string",
           "const": "deny-get-settings",
           "markdownDescription": "Denies the get_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_data_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-data-package",
+          "markdownDescription": "Denies the import_data_package command without any pre-configured scope."
         },
         {
           "description": "Denies the install_requirements command without any pre-configured scope.",
@@ -627,6 +663,12 @@
           "markdownDescription": "Denies the list_install_jobs command without any pre-configured scope."
         },
         {
+          "description": "Denies the list_local_copies command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-local-copies",
+          "markdownDescription": "Denies the list_local_copies command without any pre-configured scope."
+        },
+        {
           "description": "Denies the list_runs command without any pre-configured scope.",
           "type": "string",
           "const": "deny-list-runs",
@@ -643,6 +685,12 @@
           "type": "string",
           "const": "deny-list-scripts",
           "markdownDescription": "Denies the list_scripts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the maintain_local_copies command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-maintain-local-copies",
+          "markdownDescription": "Denies the maintain_local_copies command without any pre-configured scope."
         },
         {
           "description": "Denies the open_data_directory command without any pre-configured scope.",

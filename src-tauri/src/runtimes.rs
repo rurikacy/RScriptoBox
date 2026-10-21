@@ -88,6 +88,8 @@ impl RuntimeService {
         let previous = self.store.list::<Runtime>("runtimes")?;
         let mut candidates: Vec<(String, PathBuf, String)> = previous
             .iter()
+            // Imported paths must be rediscovered locally or explicitly registered before probing.
+            .filter(|r| r.source != "imported")
             .map(|r| {
                 (
                     r.kind.clone(),

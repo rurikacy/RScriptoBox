@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-maintain-local-copies"
+description = "Enables the maintain_local_copies command without any pre-configured scope."
+commands.allow = ["maintain_local_copies"]
+
+[[permission]]
+identifier = "deny-maintain-local-copies"
+description = "Denies the maintain_local_copies command without any pre-configured scope."
+commands.deny = ["maintain_local_copies"]

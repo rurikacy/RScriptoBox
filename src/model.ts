@@ -42,6 +42,12 @@ export interface InstallPlan {
   source: string; packageId: string; licenseUrl: string; actions: string[]; warning: string;
 }
 export interface AppInfo { version: string; dataDir: string; portable: boolean; elevated: boolean }
+export interface DeleteOptions { workspace: boolean; source: boolean; history: boolean }
+export interface LocalCopy { id: string; name: string; path: string; sourcePath: string | null; recoverable: boolean }
+export function droppedFileInput(paths: string[]): string {
+  if (!paths.length || paths.length > 256 || paths.some(path => !path || /[\x00-\x1f"]/.test(path))) throw new Error('拖入的文件路径无效。');
+  return paths.map(path => /\s/.test(path) ? `"${path}"` : path).join(' ');
+}
 export const activeStates = new Set(['starting', 'running', 'waiting_children', 'stopping']);
 export const pendingInstallStates = new Set(['planning', 'awaiting_confirmation', 'installing', 'verifying', 'creating', 'verification_required', 'reboot_required']);
 export const stateNames: Record<string, string> = {

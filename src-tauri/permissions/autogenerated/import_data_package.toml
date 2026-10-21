@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-data-package"
+description = "Enables the import_data_package command without any pre-configured scope."
+commands.allow = ["import_data_package"]
+
+[[permission]]
+identifier = "deny-import-data-package"
+description = "Denies the import_data_package command without any pre-configured scope."
+commands.deny = ["import_data_package"]

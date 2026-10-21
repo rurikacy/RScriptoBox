@@ -227,3 +227,21 @@ pub struct InstallPlan {
 }
 
 pub type AppResult<T> = Result<T, String>;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeleteOptions {
+    pub workspace: bool,
+    pub source: bool,
+    pub history: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalCopy {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub source_path: Option<String>,
+    pub recoverable: bool,
+}

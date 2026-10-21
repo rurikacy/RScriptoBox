@@ -107,6 +107,9 @@ pub fn working_directory(source: &Path, configured: &str) -> AppResult<PathBuf> 
 }
 
 pub fn add(store: &Store, paths: Vec<String>) -> AppResult<serde_json::Value> {
+    add_paths(store, paths, false)
+}
+fn add_paths(store: &Store, paths: Vec<String>, adopt: bool) -> AppResult<serde_json::Value> {
     if paths.len() > 256 {
         return Err("TOO_MANY_FILES: 每次最多添加 256 个文件".into());
     }
@@ -140,7 +143,20 @@ pub fn add(store: &Store, paths: Vec<String>) -> AppResult<serde_json::Value> {
                 .iter()
                 .find(|r| r.status == "ready" && compatible(&kind, &r.kind));
             let time = now();
-            let managed = copy_into_workspace(store, &path)?;
+            let adopted = if adopt {
+                let base = store.root.join("scripts");
+                let canonical = local_path(&base.to_string_lossy(), true)?;
+                path.strip_prefix(canonical)
+                    .ok()
+                    .map(|relative| base.join(relative))
+            } else {
+                None
+            };
+            let managed = if let Some(path) = &adopted {
+                path.clone()
+            } else {
+                copy_into_workspace(store, &path)?
+            };
             let script = Script {
                 id: new_id(),
                 name: path
@@ -149,7 +165,7 @@ pub fn add(store: &Store, paths: Vec<String>) -> AppResult<serde_json::Value> {
                     .to_string_lossy()
                     .into(),
                 path: managed.to_string_lossy().into(),
-                source_path: Some(path.to_string_lossy().into()),
+                source_path: adopted.is_none().then(|| path.to_string_lossy().into()),
                 kind: kind.clone(),
                 description: String::new(),
                 tags: vec![],
@@ -375,9 +391,350 @@ pub fn migrate_workspace(store: &Store) -> AppResult<()> {
     Ok(())
 }
 
+fn owned_copy_directory(store: &Store, path: &Path) -> AppResult<PathBuf> {
+    let base = store.root.join("scripts");
+    let relative = path
+        .strip_prefix(&base)
+        .map_err(|_| "副本不在工作台内，已停止删除")?;
+    let name = relative
+        .components()
+        .next()
+        .ok_or("副本目录无效")?
+        .as_os_str();
+    uuid::Uuid::parse_str(&name.to_string_lossy()).map_err(|_| "副本目录标识无效")?;
+    let directory = base.join(name);
+    if directory.exists() {
+        crate::storage::safe_owned_directory(&base, &directory)?;
+    }
+    Ok(directory)
+}
+
+fn referenced(path: &Path, scripts: &[Script], except: &str) -> bool {
+    scripts.iter().filter(|s| s.id != except).any(|s| {
+        [&s.path, &s.cwd]
+            .into_iter()
+            .chain(s.source_path.as_ref())
+            .any(|p| {
+                !p.is_empty() && (Path::new(p).starts_with(path) || same_file(Path::new(p), path))
+            })
+    })
+}
+
+pub fn remove_assets(store: &Store, script: &Script, options: &DeleteOptions) -> AppResult<()> {
+    let scripts = store.load_scripts()?;
+    let directory = if options.workspace {
+        let dir = owned_copy_directory(store, Path::new(&script.path))?;
+        if referenced(&dir, &scripts, &script.id) {
+            return Err("副本目录仍被其他脚本使用".into());
+        }
+        Some(dir)
+    } else {
+        None
+    };
+    let source = if options.source {
+        script
+            .source_path
+            .as_deref()
+            .map(|p| local_path(p, false))
+            .transpose()?
+    } else {
+        None
+    };
+    if let Some(path) = source.as_ref().filter(|p| p.exists()) {
+        if referenced(path, &scripts, &script.id) {
+            return Err("原始文件仍被其他脚本使用".into());
+        }
+        let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        use std::os::windows::fs::MetadataExt;
+        if !metadata.is_file() || metadata.file_attributes() & 0x400 != 0 {
+            return Err("原始文件不是普通文件，已停止删除".into());
+        }
+        // Never follow an altered parent junction when deleting an external original.
+        if local_path(&path.to_string_lossy(), true)? != *path {
+            return Err("原始文件路径已被重定向，已停止删除".into());
+        }
+    }
+    if let Some(path) = source.filter(|p| p.exists()) {
+        fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = directory.filter(|p| p.exists()) {
+        fs::remove_dir_all(path).map_err(|e| e.to_string())?;
+    }
+    if options.history {
+        store.remove_runs(&script.id)?;
+    }
+    Ok(())
+}
+
+pub fn remove(store: &Store, id: &str, options: &DeleteOptions) -> AppResult<()> {
+    let script: Script = store.get("scripts", id)?.ok_or("脚本记录不存在")?;
+    remove_assets(store, &script, options)?;
+    store.remove_script(id)?;
+    if options.workspace && options.source && options.history {
+        store.forget_removed(id)?;
+    }
+    Ok(())
+}
+
+pub fn local_copies(store: &Store) -> AppResult<Vec<LocalCopy>> {
+    let live = store.load_scripts()?;
+    let removed: Vec<Script> = store.list("removed_scripts")?;
+    let mut result = Vec::new();
+    let mut known = std::collections::HashSet::new();
+    for script in live.iter().chain(&removed) {
+        if let Ok(dir) = owned_copy_directory(store, Path::new(&script.path)) {
+            known.insert(dir);
+        }
+    }
+    for script in removed {
+        if live.iter().any(|s| s.id == script.id) {
+            continue;
+        }
+        let recoverable = Path::new(&script.path).is_file()
+            || script
+                .source_path
+                .as_deref()
+                .is_some_and(|p| Path::new(p).is_file());
+        result.push(LocalCopy {
+            id: script.id,
+            name: script.name,
+            path: script.path,
+            source_path: script.source_path,
+            recoverable,
+        });
+    }
+    let base = store.root.join("scripts");
+    crate::storage::safe_owned_directory(&store.root, &base)?;
+    for entry in fs::read_dir(&base).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let dir = entry.path();
+        if known.contains(&dir)
+            || uuid::Uuid::parse_str(&entry.file_name().to_string_lossy()).is_err()
+        {
+            continue;
+        }
+        crate::storage::safe_owned_directory(&base, &dir)?;
+        if referenced(&dir, &live, "") {
+            continue;
+        }
+        let files: Vec<_> = fs::read_dir(&dir)
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let recoverable = files
+            .iter()
+            .any(|e| e.path().is_file() && kind(&e.path()).is_ok());
+        result.push(LocalCopy {
+            id: format!("directory:{}", entry.file_name().to_string_lossy()),
+            name: files
+                .iter()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("、"),
+            path: dir.to_string_lossy().into_owned(),
+            source_path: None,
+            recoverable,
+        });
+    }
+    Ok(result)
+}
+
+pub fn maintain_copies(
+    store: &Store,
+    ids: &[String],
+    recover: bool,
+    options: &DeleteOptions,
+) -> AppResult<serde_json::Value> {
+    let candidates = local_copies(store)?;
+    if ids.is_empty() || ids.len() > 10000 {
+        return Err("请选择要处理的副本".into());
+    }
+    let mut count = 0;
+    let mut errors = Vec::new();
+    for id in ids.iter().collect::<std::collections::HashSet<_>>() {
+        let result = (|| -> AppResult<()> {
+            let item = candidates
+                .iter()
+                .find(|c| &c.id == id)
+                .ok_or("副本列表已变化，请重新扫描")?;
+            if let Some(mut script) = store.get::<Script>("removed_scripts", id)? {
+                if recover {
+                    if !Path::new(&script.path).is_file() {
+                        let source = local_path(
+                            script.source_path.as_deref().ok_or("没有可恢复的文件")?,
+                            true,
+                        )?;
+                        script.path = copy_into_workspace(store, &source)?
+                            .to_string_lossy()
+                            .into_owned();
+                    }
+                    require_workspace_copy(store, &script)?;
+                    script.trusted_hash = None;
+                    script.updated_at = now();
+                    validate(&script)?;
+                    store.save_script(&script)?;
+                    store.forget_removed(id)?;
+                } else {
+                    remove_assets(store, &script, options)?;
+                    // Keep metadata while any recoverable file or retained history remains.
+                    if !Path::new(&script.path).exists()
+                        && !script
+                            .source_path
+                            .as_deref()
+                            .is_some_and(|p| Path::new(p).exists())
+                        && !store
+                            .load_runs()?
+                            .iter()
+                            .any(|r| r.script_id.as_deref() == Some(id))
+                    {
+                        store.forget_removed(id)?;
+                    }
+                }
+            } else if recover {
+                let paths = fs::read_dir(&item.path)
+                    .map_err(|e| e.to_string())?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_file() && kind(p).is_ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                let result = add_paths(store, paths, true)?;
+                if let Some(error) = result["errors"].as_array().and_then(|v| v.first()) {
+                    return Err(error.as_str().unwrap_or("恢复失败").into());
+                }
+            } else if options.workspace {
+                let dir = owned_copy_directory(store, &Path::new(&item.path).join("entry"))?;
+                if referenced(&dir, &store.load_scripts()?, "") {
+                    return Err("副本仍被脚本使用".into());
+                }
+                fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+            } else {
+                return Err("未登记的旧副本仅支持清理工作台目录，无法追溯原始文件和历史".into());
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => count += 1,
+            Err(error) => errors.push(format!("{id}：{error}")),
+        }
+    }
+    Ok(serde_json::json!({"count": count, "errors": errors}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn removal_options_and_recovery_preserve_the_unselected_assets() {
+        for options in [
+            DeleteOptions::default(),
+            DeleteOptions {
+                workspace: true,
+                source: false,
+                history: false,
+            },
+            DeleteOptions {
+                workspace: false,
+                source: true,
+                history: false,
+            },
+            DeleteOptions {
+                workspace: false,
+                source: false,
+                history: true,
+            },
+            DeleteOptions {
+                workspace: true,
+                source: true,
+                history: true,
+            },
+        ] {
+            let root = std::env::temp_dir().join(format!("rscripto-remove-{}", new_id()));
+            fs::create_dir(&root).unwrap();
+            let source = root.join("工具.py");
+            fs::write(&source, b"print('source')").unwrap();
+            let store = Store::open(root.join("data")).unwrap();
+            add(&store, vec![source.to_string_lossy().into()]).unwrap();
+            let mut script = store.load_scripts().unwrap().remove(0);
+            script.description = "custom config".into();
+            store.save_script(&script).unwrap();
+            let run_id = new_id();
+            let run: Run = serde_json::from_value(serde_json::json!({"id":run_id,"scriptId":script.id,"scriptName":script.name,"scriptPath":script.path,"runtimePath":"C:\\Windows\\System32\\cmd.exe","runMode":"terminal","state":"succeeded","reason":null,"rootExitCode":0,"startedAt":now(),"finishedAt":now(),"logTruncated":false,"planRedacted":{}})).unwrap();
+            store.save_run(&run).unwrap();
+            let logs = store.root.join("logs").join(&run_id);
+            fs::create_dir(&logs).unwrap();
+            fs::write(logs.join("stdout.bin"), b"history").unwrap();
+            remove(&store, &script.id, &options).unwrap();
+            assert!(store.load_scripts().unwrap().is_empty());
+            assert_eq!(source.exists(), !options.source);
+            assert_eq!(Path::new(&script.path).exists(), !options.workspace);
+            assert_eq!(store.load_runs().unwrap().is_empty(), options.history);
+            assert_eq!(logs.exists(), !options.history);
+            if !options.workspace || !options.source {
+                let result = maintain_copies(
+                    &store,
+                    std::slice::from_ref(&script.id),
+                    true,
+                    &DeleteOptions::default(),
+                )
+                .unwrap();
+                assert_eq!(result["count"], 1, "{result}");
+                let restored = store.load_scripts().unwrap().remove(0);
+                assert_eq!(restored.id, script.id);
+                assert_eq!(restored.description, "custom config");
+                assert!(Path::new(&restored.path).is_file());
+            }
+            drop(store);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+    #[test]
+    fn orphan_copies_can_be_recovered_or_cleaned_without_deleting_live_scripts() {
+        let root = std::env::temp_dir().join(format!("rscripto-orphan-{}", new_id()));
+        fs::create_dir(&root).unwrap();
+        let source = root.join("tool.cmd");
+        fs::write(&source, b"@echo hello").unwrap();
+        let store = Store::open(root.join("data")).unwrap();
+        add(&store, vec![source.to_string_lossy().into()]).unwrap();
+        let live = store.load_scripts().unwrap().remove(0);
+        let orphan = copy_into_workspace(&store, &source).unwrap();
+        let candidates = local_copies(&store).unwrap();
+        assert_eq!(candidates.len(), 1);
+        let result = maintain_copies(
+            &store,
+            &[candidates[0].id.clone()],
+            true,
+            &DeleteOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(result["count"], 1, "{result}");
+        assert!(store
+            .load_scripts()
+            .unwrap()
+            .iter()
+            .any(|s| same_file(Path::new(&s.path), &orphan)));
+        let unused = copy_into_workspace(&store, &source).unwrap();
+        let candidates = local_copies(&store).unwrap();
+        assert_eq!(candidates.len(), 1);
+        maintain_copies(
+            &store,
+            &[candidates[0].id.clone()],
+            false,
+            &DeleteOptions {
+                workspace: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!unused.exists());
+        assert!(orphan.is_file());
+        assert!(Path::new(&live.path).is_file());
+        assert!(source.is_file());
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn workspace_copy_survives_source_delete_and_directory_move() {
         let root = std::env::temp_dir().join(format!("rscripto-portable-{}", new_id()));

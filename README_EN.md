@@ -19,19 +19,24 @@
 
 **RScriptoBox** is built with Rust, Tauri 2 and Vue 3 to manage CMD / BAT, PowerShell and Python scripts in one workspace. Import a workspace copy, bind an explicit interpreter, configure arguments and working directories, then run scripts in an interactive terminal and review their history.
 
-The application has a dark purple interface and ships as a portable directory. Release users do not need Rust or Node.js; script interpreters and WebView2 are separate prerequisites. The current application UI is in Simplified Chinese; documentation is available in Chinese and English.
+The application has a compact charcoal interface with purple accents and ships as a portable directory. Release users do not need Rust or Node.js; script interpreters and WebView2 are separate prerequisites. The current application UI is in Simplified Chinese; documentation is available in Chinese and English.
 
 ## 🖼️ Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/script-library.png" alt="RScriptoBox 0.2.0: dark script library with filters and configuration controls" width="1120" />
+  <img src="docs/screenshots/script-library.png" alt="Script library with filters and configuration controls" width="1120" />
 </p>
 
 <table>
-  <tr><th>Runtime center</th><th>Run history</th></tr>
+  <tr><th>Tasks and logs</th><th>Runtime center</th></tr>
   <tr>
-    <td><img src="docs/screenshots/runtime-center.png" alt="Detect and manage CMD, PowerShell and Python interpreters" width="560" /></a></td>
-    <td><img src="docs/screenshots/run-history.png" alt="Filter execution records and inspect status, duration and exit codes" width="560" /></a></td>
+    <td><img src="docs/screenshots/tasks-and-logs.png" alt="View execution tasks and interactive terminal logs" width="560" /></td>
+    <td><img src="docs/screenshots/runtime-center.png" alt="Detect and manage CMD, PowerShell and Python interpreters" width="560" /></td>
+  </tr>
+  <tr><th>Run history</th><th>Preferences</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/run-history.png" alt="Filter execution records and inspect status, duration and exit codes" width="560" /></td>
+    <td><img src="docs/screenshots/settings.png" alt="Configure execution preferences, manage logs, back up data and clean up script copies" width="560" /></td>
   </tr>
 </table>
 
@@ -46,11 +51,11 @@ The application has a dark purple interface and ships as a portable directory. R
 | **Runtime center** | Detect or register interpreters; review installation plans for Python / PowerShell 7 and recheck after installation. |
 | **Python dependencies** | Create an isolated venv and explicitly select a `requirements.txt` to install. |
 | **Tasks and history** | View live output, status, duration and exit codes; replay or export logs and stop managed process trees. |
-| **Display and data** | Default 16px body text, selectable 14 / 16 / 18 / 20px sizes and DPI scaling; portable data, database backup and restore. |
+| **Display and data** | Default 16px text, selectable 14 / 16 / 18 / 20px sizes and DPI scaling; complete ZIP packages, database backups, script copy cleanup and recovery. |
 
 ## 📥 Quick Start
 
-1. Download `RScriptoBox-0.2.0-windows-x64-portable.zip` from [Releases](https://github.com/rurikacy/RScriptoBox/releases/latest); ZIPs are not stored in the source tree.
+1. Download `RScriptoBox-0.4.0-windows-x64-portable.zip` from [Releases](https://github.com/rurikacy/RScriptoBox/releases/latest); ZIPs are not stored in the source tree.
 2. Extract to a writable local directory. Keep `portable.flag` beside `RScriptoBox.exe`, then launch the executable.
 3. Open **环境中心** (Runtime center) to detect interpreters, review an installation plan, or register an interpreter path manually.
 4. Add a script in **脚本库** (Script library), bind a runtime in **配置** (Configure), then select **运行脚本** (Run script).
@@ -70,14 +75,17 @@ The terminal uses UTF-8 and merges stdout / stderr. Exported logs retain termina
 
 ### Workspace copies
 
-Import copies the entry script only, not neighboring resources or dependencies. Use **打开所在目录** (Open containing folder) to place related files next to the copy; this folder is the default working directory. Changes to the original do not synchronize automatically. **重新导入副本** (Reimport copy) creates a new version and retains the old copy. Removing a library record deletes neither the original nor the workspace copy.
+Import copies the entry script only, not neighboring resources or dependencies. Use **打开所在目录** (Open containing folder) to place related files next to the copy; this folder is the default working directory. Changes to the original do not synchronize automatically. **重新导入副本** (Reimport copy) creates a new version and retains the old copy. Deletion defaults to removing the record only, with independent checkboxes for workspace copies, originals and history/logs. Preferences can clean up retained copies or recover scripts.
 
 ### Upgrading and moving
 
-- **Upgrade in place:** exit and back up the entire old directory. Replace its EXE with the new one, keeping `portable.flag` and `data` to avoid changing existing venv paths.
-- **Move to another path or device:** exit, then copy the entire portable directory, including `data`. Script paths and working directories inside `data/scripts` are stored relatively. Detect and bind interpreters again on the destination, and recreate Python venvs.
-- **Migrate older data:** 0.2.0 backs up the database and copies accessible legacy entry scripts into the workspace. Missing originals or failed copies need reimporting. The database is upgraded to schema 2; reverting requires the complete pre-upgrade directory backup.
-- **Backup scope:** database backups do not contain script files and do not replace a full `data` backup. External working directories, absolute path arguments and system dependencies require configuration on the destination.
+- **Upgrade on the same device:** finish tasks/installations, exit every instance and back up the entire old directory. Replace the EXE in place, keeping `portable.flag` and all of `data` to avoid moving venvs. Alternatively, copy the entire old `data` beside a new installation's EXE before first launch; do not merge separate existing data directories.
+- **Move devices (recommended ZIP method):** upgrade v0.2.0 to v0.4.0 first. Use **偏好设置 → 导出数据包** (Preferences → Export data package) on the source, save outside `data`, then import in v0.4.0 on the destination. Import replaces destination data rather than merging; it saves a complete ZIP backup beside `data` first.
+- **After migration:** detect/register interpreters again, rebind as needed and recreate Python venvs. ZIP import restores original entries under `data/originals` and clears external working directories. Review absolute path arguments and copy external associated resources separately. Confirm script trust again before first execution.
+- **Direct copy alternative:** exit both applications and copy the entire portable directory, including all of `data`. Originals/resources outside `data` are not collected; interpreters, external paths and venvs still need configuration.
+- **Older data and backups:** the old database is backed up and upgraded to schema 3. Do not open upgraded data with v0.2.0; downgrading requires the complete pre-upgrade directory backup. Database backups contain settings and records only and do not replace full `data` or ZIP backups.
+
+See the [bilingual v0.4.0 release notes](docs/releases/v0.4.0.md) for full steps and changes. Packages may contain sensitive script/log content; store them securely.
 
 Without `portable.flag`, a standalone EXE uses the current user's application data directory by default; `--portable` also enables portable mode. See [Support](SUPPORT.md) for troubleshooting and database recovery.
 

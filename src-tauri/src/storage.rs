@@ -13,6 +13,7 @@ use std::{
 
 const TABLES: &[&str] = &[
     "scripts",
+    "removed_scripts",
     "runtimes",
     "environments",
     "runs",
@@ -39,7 +40,7 @@ impl Store {
         let schema: u32 = connection
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        if schema > 2 {
+        if schema > 3 {
             return Err("DATABASE_TOO_NEW: 数据由更新版本创建，请使用新版程序".into());
         }
         connection
@@ -75,6 +76,18 @@ impl Store {
                 PRAGMA user_version=1;").map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
+        if schema == 2 {
+            let mut backup = Connection::open(
+                root.join("backups")
+                    .join(format!("{}-before-workspace.db", new_id())),
+            )
+            .map_err(|e| e.to_string())?;
+            Backup::new(&connection, &mut backup)
+                .map_err(|e| e.to_string())?
+                .run_to_completion(64, Duration::from_millis(10), None)
+                .map_err(|e| e.to_string())?;
+        }
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS removed_scripts (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)));").map_err(|e| e.to_string())?;
         let total = tree_size(&root.join("logs")) + tree_size(&root.join("install-logs"));
         let store = Self {
             root,
@@ -105,7 +118,7 @@ impl Store {
             .connection
             .lock()
             .map_err(|e| e.to_string())?
-            .execute_batch("PRAGMA user_version=2;")
+            .execute_batch("PRAGMA user_version=3;")
             .map_err(|e| e.to_string())?;
         Ok(store)
     }
@@ -145,11 +158,12 @@ impl Store {
     pub fn put<T: Serialize>(&self, table: &str, id: &str, value: &T) -> AppResult<()> {
         let table = Self::table(table)?;
         let mut data = serde_json::to_value(value).map_err(|e| e.to_string())?;
-        if table == "scripts" {
-            for key in ["path", "cwd"] {
+        if matches!(table, "scripts" | "removed_scripts") {
+            for key in ["path", "cwd", "sourcePath"] {
                 if let Some(path) = data.get(key).and_then(|v| v.as_str()) {
                     if let Ok(relative) = Path::new(path).strip_prefix(&self.root) {
-                        if relative.starts_with("scripts")
+                        if (relative.starts_with("scripts")
+                            || (key == "sourcePath" && relative.starts_with("originals")))
                             && relative
                                 .components()
                                 .all(|c| matches!(c, std::path::Component::Normal(_)))
@@ -168,8 +182,8 @@ impl Store {
     }
     fn decode<T: DeserializeOwned>(&self, table: &str, data: &str) -> AppResult<T> {
         let mut value: serde_json::Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
-        if table == "scripts" {
-            for key in ["path", "cwd"] {
+        if matches!(table, "scripts" | "removed_scripts") {
+            for key in ["path", "cwd", "sourcePath"] {
                 if let Some(text) = value
                     .get(key)
                     .and_then(|v| v.as_str())
@@ -177,7 +191,8 @@ impl Store {
                 {
                     let path = Path::new(text);
                     if path.is_relative() {
-                        if !path.starts_with("scripts")
+                        if !(path.starts_with("scripts")
+                            || (key == "sourcePath" && path.starts_with("originals")))
                             || !path
                                 .components()
                                 .all(|c| matches!(c, std::path::Component::Normal(_)))
@@ -195,10 +210,47 @@ impl Store {
         let mut connection = self.connection.lock().map_err(|e| e.to_string())?;
         let transaction = connection.transaction().map_err(|e| e.to_string())?;
         transaction
+            .execute(
+                "INSERT OR REPLACE INTO removed_scripts SELECT id,data FROM scripts WHERE id=?1",
+                [id],
+            )
+            .map_err(|e| e.to_string())?;
+        transaction
             .execute("DELETE FROM scripts WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
-        transaction.execute("UPDATE runs SET data=json_set(data,'$.scriptId',NULL) WHERE json_extract(data,'$.scriptId')=?1", [id]).map_err(|e| e.to_string())?;
         transaction.commit().map_err(|e| e.to_string())
+    }
+    pub fn forget_removed(&self, id: &str) -> AppResult<()> {
+        self.connection
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute("DELETE FROM removed_scripts WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub fn remove_runs(&self, script_id: &str) -> AppResult<()> {
+        for run in self
+            .load_runs()?
+            .into_iter()
+            .filter(|r| r.script_id.as_deref() == Some(script_id))
+        {
+            uuid::Uuid::parse_str(&run.id).map_err(|e| e.to_string())?;
+            let directory = self.root.join("logs").join(&run.id);
+            if directory.exists() {
+                safe_owned_directory(&self.root.join("logs"), &directory)?;
+                fs::remove_dir_all(&directory).map_err(|e| e.to_string())?;
+            }
+            self.connection
+                .lock()
+                .map_err(|e| e.to_string())?
+                .execute("DELETE FROM runs WHERE id=?1", [&run.id])
+                .map_err(|e| e.to_string())?;
+        }
+        self.log_bytes.store(
+            tree_size(&self.root.join("logs")) + tree_size(&self.root.join("install-logs")),
+            Ordering::SeqCst,
+        );
+        Ok(())
     }
     pub fn load_scripts(&self) -> AppResult<Vec<Script>> {
         self.list("scripts")
@@ -359,10 +411,13 @@ impl Store {
         let schema: u32 = source_connection
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        if check != "ok" || !(1..=2).contains(&schema) {
+        if check != "ok" || !(1..=3).contains(&schema) {
             return Err("INVALID_BACKUP: 数据库损坏或版本不兼容".into());
         }
         for table in TABLES {
+            if *table == "removed_scripts" && schema < 3 && !source_connection.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_scripts')", [], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
+                continue;
+            }
             let _: i64 = source_connection
                 .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
                 .map_err(|e| e.to_string())?;
@@ -382,8 +437,8 @@ impl Store {
                     return Err("INVALID_BACKUP: 记录内外标识不一致".into());
                 }
                 match *table {
-                    "scripts" => {
-                        let s: Script = self.decode("scripts", &data)?;
+                    "scripts" | "removed_scripts" => {
+                        let s: Script = self.decode(table, &data)?;
                         crate::library::validate(&s)?;
                     }
                     "runtimes" => {
@@ -425,6 +480,7 @@ impl Store {
             .map_err(|e| e.to_string())?
             .run_to_completion(64, Duration::from_millis(5), None)
             .map_err(|e| e.to_string())?;
+        destination.execute_batch("CREATE TABLE IF NOT EXISTS removed_scripts (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL CHECK(json_valid(data))); PRAGMA user_version=3;").map_err(|e| e.to_string())?;
         destination.execute("UPDATE runs SET data=json_set(data,'$.state','interrupted','$.finishedAt',?1) WHERE json_extract(data,'$.state') IN ('starting','running','stopping')",[now()]).map_err(|e|e.to_string())?;
         destination
             .execute(
@@ -437,9 +493,13 @@ impl Store {
         self.connection
             .lock()
             .map_err(|e| e.to_string())?
-            .execute_batch("PRAGMA user_version=2;")
+            .execute_batch("PRAGMA user_version=3;")
             .map_err(|e| e.to_string())?;
         self.prune_backups()?;
+        self.log_bytes.store(
+            tree_size(&self.root.join("logs")) + tree_size(&self.root.join("install-logs")),
+            Ordering::SeqCst,
+        );
         Ok(())
     }
     pub fn prune_backups(&self) -> AppResult<()> {
