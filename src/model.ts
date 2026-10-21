@@ -6,6 +6,7 @@ export interface Script {
   args: InputValue[]; env: Record<string, InputValue>; runMode: string; timeoutSeconds: number | null;
   encoding: string; successCodes: number[]; trustedHash: string | null; createdAt: string; updatedAt: string; exists: boolean;
   executionPolicy: string | null;
+  manageChildren: boolean;
 }
 export interface Runtime {
   id: string; kind: string; executablePath: string; version: string; architecture: string; source: string;

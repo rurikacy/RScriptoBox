@@ -4,7 +4,7 @@ import type { AppInfo, Environment, InstallJob, InstallPlan, LogPage, Run, RunEv
 
 export const desktop = isTauri();
 const date = new Date().toISOString();
-const base = { description: '', tags: [], favorite: false, runtimeId: null, environmentId: null, cwd: '', args: [], env: {}, runMode: 'terminal', timeoutSeconds: null, encoding: 'utf-8', successCodes: [0], trustedHash: null, createdAt: date, updatedAt: date, exists: true, executionPolicy: null };
+const base = { description: '', tags: [], favorite: false, runtimeId: null, environmentId: null, cwd: '', args: [], env: {}, runMode: 'terminal', manageChildren: true, timeoutSeconds: null, encoding: 'utf-8', successCodes: [0], trustedHash: null, createdAt: date, updatedAt: date, exists: true, executionPolicy: null };
 const samples: Script[] = [
   { ...base, id: 'preview-1', name: '整理下载文件夹', path: 'D:\\Scripts\\organize_downloads.py', kind: 'python', description: '按文件类型归档下载目录，让每一份文件都有归处。', tags: ['效率工具', '文件整理'], favorite: true, runtimeId: 'python' },
   { ...base, id: 'preview-2', name: '开发环境检查', path: 'D:\\Scripts\\check_environment.ps1', kind: 'powershell', description: '一键检查 Git、Node.js 与常用开发工具的版本。', tags: ['开发', '环境检测'], favorite: true, runtimeId: 'ps7' },

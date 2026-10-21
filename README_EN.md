@@ -46,7 +46,7 @@ The application has a compact charcoal interface with purple accents and ships a
 | --- | --- |
 | **Script library** | Import or drop `.cmd`, `.bat`, `.ps1` and `.py`; search, filter, tag, favorite, and switch between cards and lists. |
 | **Workspace copies** | Import into `data/scripts/<ID>/`; execution and editing use the copy, which survives deletion of the original entry file. |
-| **Execution settings** | Bind interpreters and configure arguments, working directories, environment variables, timeouts and success exit codes. |
+| **Execution settings** | Bind interpreters and configure arguments, working directories, environment variables, timeouts, success exit codes and per-script child process management (enabled by default). |
 | **Interactive terminal** | ConPTY + xterm.js supports typing, `input()`, `Read-Host`, `pause` and Ctrl+C; a separate system console is also available. |
 | **Runtime center** | Detect or register interpreters; review installation plans for Python / PowerShell 7 and recheck after installation. |
 | **Python dependencies** | Create an isolated venv and explicitly select a `requirements.txt` to install. |
@@ -72,6 +72,8 @@ CMD and Windows PowerShell 5.1 are system components; the application detects bu
 Enter arguments separately; empty arguments are preserved. A script needs trust confirmation before its first run and after content changes. Click the built-in terminal to type. Ctrl+C is handled by the script; **强制停止** (Force stop) terminates the managed process tree. Select **返回实时** (Return to live) before typing while viewing a running task's saved log.
 
 The terminal uses UTF-8 and merges stdout / stderr. Exported logs retain terminal control sequences; the copy button provides plain text from the screen and scrollback buffer. Password hiding depends on the script's input method, and ordinary input echo may be recorded in logs.
+
+Disable **子进程随任务托管** (Manage child processes with task) in each script's **执行配置** (Execution settings) when launching persistent applications such as Explorer. Only the root script is awaited; stop, timeout and application exit do not clean up child processes through the task Job. Children sharing the built-in terminal may still exit when it closes; use a separate window or detach from the terminal for persistent processes. Existing configurations keep child process management enabled.
 
 ### Workspace copies
 

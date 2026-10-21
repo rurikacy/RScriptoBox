@@ -8,7 +8,7 @@ test('file drops quote spaced paths without submitting or allowing control input
   assert.throws(() => droppedFileInput([]));
 });
 
-const sample: Script = { id: 'one', name: '数据库备份', path: 'C:\\脚本\\备份.py', description: '每周归档', tags: ['工具'], kind: 'python', exists: true, favorite: true, args: ['', { secretSlot: 'token', required: true }], env: { TOKEN: { secretSlot: 'token', required: false } }, runtimeId: null, environmentId: null, cwd: 'C:\\脚本', runMode: 'captured', timeoutSeconds: null, encoding: 'utf-8', successCodes: [0], trustedHash: null, createdAt: '', updatedAt: '', executionPolicy: null };
+const sample: Script = { id: 'one', name: '数据库备份', path: 'C:\\脚本\\备份.py', description: '每周归档', tags: ['工具'], kind: 'python', exists: true, favorite: true, args: ['', { secretSlot: 'token', required: true }], env: { TOKEN: { secretSlot: 'token', required: false } }, runtimeId: null, environmentId: null, cwd: 'C:\\脚本', runMode: 'captured', manageChildren: true, timeoutSeconds: null, encoding: 'utf-8', successCodes: [0], trustedHash: null, createdAt: '', updatedAt: '', executionPolicy: null };
 test('script filters combine metadata, type, tags, favorite and presence', () => {
   assert.equal(filterScripts([sample], '每周', 'python', '工具', true, 'exists').length, 1);
   assert.equal(filterScripts([sample], '备份', 'cmd', '', false, '').length, 0);

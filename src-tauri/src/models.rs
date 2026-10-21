@@ -16,6 +16,9 @@ fn system_encoding() -> String {
 fn success_codes() -> Vec<u32> {
     vec![0]
 }
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -58,6 +61,8 @@ pub struct Script {
     pub env: BTreeMap<String, InputValue>,
     #[serde(default = "captured")]
     pub run_mode: String,
+    #[serde(default = "default_true")]
+    pub manage_children: bool,
     #[serde(default)]
     pub timeout_seconds: Option<u64>,
     #[serde(default = "system_encoding")]
@@ -244,4 +249,29 @@ pub struct LocalCopy {
     pub path: String,
     pub source_path: Option<String>,
     pub recoverable: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_scripts_manage_children_and_explicit_choices_roundtrip() {
+        let legacy = serde_json::json!({"id":"old", "name":"old", "path":"old.cmd", "kind":"cmd"});
+        let script: Script = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(script.manage_children);
+        for enabled in [false, true] {
+            let mut value = legacy.clone();
+            value["manageChildren"] = enabled.into();
+            let script: Script = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(script.manage_children, enabled);
+            assert_eq!(
+                serde_json::to_value(script).unwrap()["manageChildren"],
+                value["manageChildren"]
+            );
+        }
+        let mut invalid = legacy;
+        invalid["manageChildren"] = "false".into();
+        assert!(serde_json::from_value::<Script>(invalid).is_err());
+    }
 }

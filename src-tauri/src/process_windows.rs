@@ -105,6 +105,7 @@ pub struct SpawnSpec {
     pub environment: BTreeMap<OsString, OsString>,
     pub console: bool,
     pub terminal: bool,
+    pub manage_children: bool,
     /// CMD /C syntax is deliberately built separately from ordinary argv escaping.
     pub cmd_payload: Option<String>,
 }
@@ -383,6 +384,9 @@ pub fn spawn(spec: SpawnSpec) -> Result<JobProcess, String> {
     }
     let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if !spec.manage_children {
+        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+    }
     if unsafe {
         SetInformationJobObject(
             job.0,

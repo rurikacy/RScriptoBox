@@ -39,6 +39,7 @@ mod integration {
             environment,
             console: false,
             terminal: false,
+            manage_children: true,
             cmd_payload: None,
         }
     }

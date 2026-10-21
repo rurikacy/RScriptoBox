@@ -252,6 +252,7 @@
 .readonly-path{font-size:.8125rem;line-height:1.6;padding:7px 8px;background:#191919;border:1px solid var(--border);border-radius:4px;overflow-wrap:anywhere}
 .readonly-path.compact{margin-bottom:12px}
 .checkbox-row{display:flex;align-items:center;gap:7px;font-size:.875rem;line-height:1.7}
+.checkbox-row input[type=checkbox]{width:17px;flex-shrink:0}
 .form-divider{height:1px;background:var(--border);margin:14px 0}
 .input-action{display:flex;align-items:stretch}
 .input-action input{flex:1;min-width:0;border-radius:4px 0 0 4px}

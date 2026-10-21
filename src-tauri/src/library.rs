@@ -176,6 +176,7 @@ fn add_paths(store: &Store, paths: Vec<String>, adopt: bool) -> AppResult<serde_
                 args: vec![],
                 env: Default::default(),
                 run_mode: settings.default_mode.clone(),
+                manage_children: true,
                 timeout_seconds: None,
                 encoding: if kind == "python" {
                     "utf-8".into()

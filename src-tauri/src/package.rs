@@ -510,7 +510,10 @@ mod tests {
         let runtime: Runtime = serde_json::from_value(serde_json::json!({"id":runtime_id,"kind":"imported-test-kind","executablePath":"C:\\Windows\\System32\\cmd.exe","version":"1","architecture":"x64","source":"manual","status":"ready","checkedAt":now()})).unwrap();
         first.put("runtimes", &runtime_id, &runtime).unwrap();
         library::add(&first, vec![source.to_string_lossy().into()]).unwrap();
-        let script = first.load_scripts().unwrap().remove(0);
+        let mut script = first.load_scripts().unwrap().remove(0);
+        assert!(script.manage_children);
+        script.manage_children = false;
+        first.save_script(&script).unwrap();
         fs::write(&script.path, b"print('edited')").unwrap();
         let mut removed = script.clone();
         removed.id = new_id();
@@ -536,6 +539,7 @@ mod tests {
         assert_eq!(imported_runtime.status, "needs_recheck");
         assert_eq!(imported_runtime.source, "imported");
         let restored = second.load_scripts().unwrap().remove(0);
+        assert!(!restored.manage_children);
         assert_eq!(fs::read(&restored.path).unwrap(), b"print('edited')");
         assert_eq!(
             fs::read(restored.source_path.unwrap()).unwrap(),

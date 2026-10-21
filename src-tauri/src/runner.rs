@@ -225,6 +225,7 @@ fn plan(
         environment,
         console: script.run_mode == "console",
         terminal: script.run_mode == "terminal",
+        manage_children: script.manage_children,
         cmd_payload,
     })
 }
@@ -311,7 +312,7 @@ impl Runner {
             started_at: now(),
             finished_at: None,
             log_truncated: false,
-            plan_redacted: serde_json::json!({"args": script.args, "env": script.env, "cwd": spec.cwd, "timeoutSeconds": script.timeout_seconds, "encoding": if spec.terminal { "utf-8" } else { &script.encoding }, "successCodes": script.success_codes, "entryHash": script.trusted_hash, "executionPolicy": script.execution_policy}),
+            plan_redacted: serde_json::json!({"args": script.args, "env": script.env, "cwd": spec.cwd, "timeoutSeconds": script.timeout_seconds, "encoding": if spec.terminal { "utf-8" } else { &script.encoding }, "successCodes": script.success_codes, "entryHash": script.trusted_hash, "executionPolicy": script.execution_policy, "manageChildren": script.manage_children}),
         };
         self.inner.store.put("runs", &id, &run)?;
         active.insert(
@@ -1257,6 +1258,7 @@ mod tests {
             args: vec![],
             env: BTreeMap::new(),
             run_mode: "captured".into(),
+            manage_children: true,
             execution_policy: None,
             timeout_seconds: Some(10),
             encoding: "utf-8".into(),
@@ -1733,6 +1735,88 @@ mod tests {
         assert_eq!(run.state, "timed_out", "{:?}", run.reason);
         assert_eq!(runner.active_count(), 0);
         cleanup(root, store, runner);
+    }
+    #[test]
+    fn real_runner_unmanaged_children_survive_completion_stop_and_timeout() {
+        use windows_sys::Win32::{Foundation::*, System::Threading::*};
+        struct Child(HANDLE);
+        impl Drop for Child {
+            fn drop(&mut self) {
+                unsafe {
+                    TerminateProcess(self.0, 0);
+                    WaitForSingleObject(self.0, 3000);
+                    CloseHandle(self.0);
+                }
+            }
+        }
+        for mode in ["captured", "terminal", "console"] {
+            for action in ["exit", "stop", "timeout"] {
+                let (root, store, runner, mut script, runtime) = setup("independent_child.py");
+                script.manage_children = false;
+                script.run_mode = mode.into();
+                script.args = vec![InputValue::Text(
+                    if action == "exit" { "exit" } else { "wait" }.into(),
+                )];
+                script.timeout_seconds = Some(if action == "timeout" { 1 } else { 10 });
+                store.save_script(&script).unwrap();
+                let saved: Script = store.get("scripts", &script.id).unwrap().unwrap();
+                assert!(!saved.manage_children);
+                let started = Instant::now();
+                let id = runner
+                    .start(saved, runtime, Settings::default(), BTreeMap::new(), None)
+                    .unwrap();
+                let pid_file = root.join("child.pid");
+                while !pid_file.is_file() || fs::read_to_string(&pid_file).unwrap().is_empty() {
+                    assert!(
+                        started.elapsed() < Duration::from_secs(5),
+                        "{mode}/{action}: child did not start"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let pid = fs::read_to_string(pid_file).unwrap().parse().unwrap();
+                let handle =
+                    unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid) };
+                assert!(!handle.is_null());
+                let child = Child(handle);
+                if action == "stop" {
+                    runner.stop(&id).unwrap();
+                }
+                let run = finished(&store, &id);
+                assert_eq!(
+                    run.state,
+                    match action {
+                        "exit" => "succeeded",
+                        "stop" => "cancelled",
+                        _ => "timed_out",
+                    },
+                    "{mode}/{action}: {:?}",
+                    run.reason
+                );
+                assert_eq!(run.plan_redacted["manageChildren"], false);
+                assert_eq!(
+                    unsafe { WaitForSingleObject(child.0, 0) },
+                    WAIT_TIMEOUT,
+                    "{mode}/{action}: independent child was terminated"
+                );
+                assert!(
+                    started.elapsed() < Duration::from_secs(6),
+                    "{mode}/{action}: inherited output blocked completion"
+                );
+                assert_eq!(runner.active_count(), 0);
+                if action == "exit" {
+                    assert_eq!(run.root_exit_code, Some(0));
+                }
+                if mode != "console" {
+                    assert!(runner
+                        .read_log(&id, 0, "utf-8", 65536)
+                        .unwrap()
+                        .text
+                        .contains("child-ready"));
+                }
+                drop(child);
+                cleanup(root, store, runner);
+            }
+        }
     }
     #[test]
     fn real_runner_immediate_stop_has_one_terminal_state() {
