@@ -16,29 +16,21 @@ try {
     $packageRoot = Join-Path $releaseRoot $releaseName
     if (Test-Path -LiteralPath (Join-Path $packageRoot 'data')) { throw 'Packaging folder contains user data; use a clean release directory to avoid including it' }
     $null = New-Item -ItemType Directory -Force -Path $packageRoot
-    $executable = Join-Path $taskRoot 'src-tauri\target\release\rscripto-box.exe'
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $taskRoot 'src-tauri\target' }
+    $executable = Join-Path $target 'release\rscripto-box.exe'
     if (-not (Test-Path -LiteralPath $executable)) { throw 'Release executable is missing' }
     Copy-Item -LiteralPath $executable -Destination (Join-Path $packageRoot 'RScriptoBox.exe')
     [System.IO.File]::WriteAllText((Join-Path $packageRoot 'portable.flag'), '')
-    Copy-Item -LiteralPath (Join-Path $taskRoot 'README.md') -Destination (Join-Path $packageRoot 'README.md')
     $taskEntries = [ordered]@{
         'RScriptoBox.exe' = (Join-Path $packageRoot 'RScriptoBox.exe')
         'portable.flag' = (Join-Path $packageRoot 'portable.flag')
-        'README.md' = (Join-Path $packageRoot 'README.md')
     }
-    foreach ($taskDocument in @('README_EN.md','LICENSE','THIRD-PARTY-NOTICES.txt','CONTRIBUTING.md','CODE_OF_CONDUCT.md','SECURITY.md','SUPPORT.md','GITHUB_PREPARATION.md')) {
-        $taskDestination = Join-Path $packageRoot $taskDocument
-        Copy-Item -LiteralPath (Join-Path $taskRoot $taskDocument) -Destination $taskDestination
-        $taskEntries.Add($taskDocument, $taskDestination)
-    }
-    foreach ($taskFolder in @('examples','docs')) {
-        foreach ($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot $taskFolder) -Recurse -File) {
-            $taskRelative = [System.IO.Path]::GetRelativePath($taskRoot, $taskFile.FullName)
-            $taskDestination = Join-Path $packageRoot $taskRelative
-            $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $taskDestination)
-            Copy-Item -LiteralPath $taskFile.FullName -Destination $taskDestination -Force
-            $taskEntries.Add($taskRelative.Replace('\','/'), $taskDestination)
-        }
+    # Windows GNU builds load WebView2 through a sidecar DLL.
+    $loader = Join-Path $target 'release\WebView2Loader.dll'
+    if (Test-Path -LiteralPath $loader) {
+        $destination = Join-Path $packageRoot 'WebView2Loader.dll'
+        Copy-Item -LiteralPath $loader -Destination $destination
+        $taskEntries.Add('WebView2Loader.dll', $destination)
     }
     $archive = Join-Path $releaseRoot "$releaseName-portable.zip"
     $temporaryArchive = "$archive.tmp"

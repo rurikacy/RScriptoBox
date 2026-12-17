@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compatibleRuntime, droppedFileInput, filterScripts, limitLog, matchesRunState, parseCodes, runEncoding, secretSlots, selectTaskRuns, type Script } from './model.ts';
+import { compatibleRuntime, droppedFileInput, filterScripts, libraryRows, limitLog, matchesRunState, parseCodes, parseTags, recentScripts, runEncoding, secretSlots, selectTaskRuns, type Script } from './model.ts';
 
 test('file drops quote spaced paths without submitting or allowing control input', () => {
   assert.equal(droppedFileInput(['C:\\文件\\hello world.txt', 'D:\\a.py']), '"C:\\文件\\hello world.txt" D:\\a.py');
@@ -13,6 +13,21 @@ test('script filters combine metadata, type, tags, favorite and presence', () =>
   assert.equal(filterScripts([sample], '每周', 'python', '工具', true, 'exists').length, 1);
   assert.equal(filterScripts([sample], '备份', 'cmd', '', false, '').length, 0);
   assert.equal(filterScripts([sample], '', '', '', false, 'missing').length, 0);
+});
+test('tag groups show each script once per tag and keep untagged scripts last', () => {
+  const tags = parseTags(' B，A, B , ，');
+  assert.deepEqual(tags, ['B', 'A']);
+  const scripts = [{ ...sample, tags }, { ...sample, id: 'two', tags: [] }];
+  const rows = libraryRows(scripts, true, '');
+  assert.deepEqual(rows.map(row => row.tag), ['A', 'B', '']);
+  assert.equal(new Set(rows.map(row => row.key)).size, 3);
+  assert.equal(libraryRows(scripts, false, '').length, 2);
+  assert.deepEqual(libraryRows(scripts.slice(0, 1), true, 'B').map(row => row.tag), ['B']);
+});
+test('recent scripts preserve run order, skipping repeats and removed scripts', () => {
+  const scripts = [sample, { ...sample, id: 'two' }];
+  const runs = [null, 'removed', 'two', 'two', 'one'].map(scriptId => ({ scriptId }));
+  assert.deepEqual(recentScripts(scripts, runs).map(s => s.id), ['two', 'one']);
 });
 test('PS engines remain explicit compatible choices', () => {
   assert.equal(compatibleRuntime('powershell', 'windows_powershell'), true);

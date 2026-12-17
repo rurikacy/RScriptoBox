@@ -399,6 +399,12 @@
           "markdownDescription": "Enables the export_run_log command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_desktop_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-desktop-preferences",
+          "markdownDescription": "Enables the get_desktop_preferences command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-settings",
@@ -561,6 +567,12 @@
           "markdownDescription": "Business commands for the local script library"
         },
         {
+          "description": "Enables the update_desktop_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-desktop-preferences",
+          "markdownDescription": "Enables the update_desktop_preferences command without any pre-configured scope."
+        },
+        {
           "description": "Enables the update_script command without any pre-configured scope.",
           "type": "string",
           "const": "allow-update-script",
@@ -571,6 +583,12 @@
           "type": "string",
           "const": "allow-update-settings",
           "markdownDescription": "Enables the update_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the webdav_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-webdav-sync",
+          "markdownDescription": "Enables the webdav_sync command without any pre-configured scope."
         },
         {
           "description": "Enables the write_terminal_input command without any pre-configured scope.",
@@ -631,6 +649,12 @@
           "type": "string",
           "const": "deny-export-run-log",
           "markdownDescription": "Denies the export_run_log command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_desktop_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-desktop-preferences",
+          "markdownDescription": "Denies the get_desktop_preferences command without any pre-configured scope."
         },
         {
           "description": "Denies the get_settings command without any pre-configured scope.",
@@ -789,6 +813,12 @@
           "markdownDescription": "Denies the stop_run command without any pre-configured scope."
         },
         {
+          "description": "Denies the update_desktop_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-desktop-preferences",
+          "markdownDescription": "Denies the update_desktop_preferences command without any pre-configured scope."
+        },
+        {
           "description": "Denies the update_script command without any pre-configured scope.",
           "type": "string",
           "const": "deny-update-script",
@@ -799,6 +829,12 @@
           "type": "string",
           "const": "deny-update-settings",
           "markdownDescription": "Denies the update_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the webdav_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-webdav-sync",
+          "markdownDescription": "Denies the webdav_sync command without any pre-configured scope."
         },
         {
           "description": "Denies the write_terminal_input command without any pre-configured scope.",

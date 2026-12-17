@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Mutex,
     },
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 const TABLES: &[&str] = &[
@@ -23,7 +23,7 @@ pub struct Store {
     pub root: PathBuf,
     connection: Mutex<Connection>,
     log_bytes: AtomicU64,
-    cleanup_lock: Mutex<()>,
+    next_cleanup: Mutex<Instant>,
 }
 impl Store {
     pub fn open(root: PathBuf) -> AppResult<Self> {
@@ -93,7 +93,7 @@ impl Store {
             root,
             connection: Mutex::new(connection),
             log_bytes: AtomicU64::new(total),
-            cleanup_lock: Mutex::new(()),
+            next_cleanup: Mutex::new(Instant::now()),
         };
         for mut run in store.load_runs()? {
             if ["starting", "running", "stopping"].contains(&run.state.as_str()) {
@@ -304,19 +304,31 @@ impl Store {
         }
         reserve()
     }
+    pub fn cleanup_if_due(&self) -> AppResult<()> {
+        let due = *self.next_cleanup.lock().map_err(|e| e.to_string())?;
+        if Instant::now() >= due {
+            self.cleanup_logs()?;
+        }
+        Ok(())
+    }
     pub fn cleanup_logs(&self) -> AppResult<()> {
         let settings = self.settings()?;
         let limit = settings.total_log_mib * 1024 * 1024;
         self.cleanup_with_headroom(0, limit)
     }
     fn cleanup_with_headroom(&self, required: u64, limit: u64) -> AppResult<()> {
-        let _guard = self.cleanup_lock.lock().map_err(|e| e.to_string())?;
+        let mut next_cleanup = self.next_cleanup.lock().map_err(|e| e.to_string())?;
+        *next_cleanup = Instant::now() + Duration::from_secs(15 * 60);
         let settings = self.settings()?;
         let oldest = chrono::Utc::now() - chrono::Duration::days(settings.retention_days as i64);
         let mut candidates: Vec<(String, String, &str)> = self
             .load_runs()?
             .into_iter()
-            .filter(|r| r.finished_at.is_some())
+            .filter(|r| {
+                r.finished_at.is_some()
+                    && !["starting", "running", "waiting_children", "stopping"]
+                        .contains(&r.state.as_str())
+            })
             .map(|r| (r.started_at, r.id, "logs"))
             .collect();
         candidates.extend(
@@ -330,11 +342,12 @@ impl Store {
                 .map(|j| (j.created_at, j.id, "install-logs")),
         );
         candidates.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut expired_runs = Vec::new();
         for (date, id, category) in candidates {
             uuid::Uuid::parse_str(&id)
                 .map_err(|_| "UNSAFE_DELETE: 日志目录标识无效".to_string())?;
             let base = self.root.join(category);
-            let directory = base.join(id);
+            let directory = base.join(&id);
             let expired = chrono::DateTime::parse_from_rfc3339(&date)
                 .map(|t| t < oldest)
                 .unwrap_or(false);
@@ -347,17 +360,29 @@ impl Store {
             {
                 continue;
             }
-            if !directory.is_dir() {
-                continue;
+            if directory.is_dir() {
+                safe_owned_directory(&base, &directory)?;
+                let size = tree_size(&directory);
+                fs::remove_dir_all(&directory).map_err(|e| e.to_string())?;
+                let _ = self
+                    .log_bytes
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+                        Some(v.saturating_sub(size))
+                    });
             }
-            safe_owned_directory(&base, &directory)?;
-            let size = tree_size(&directory);
-            fs::remove_dir_all(&directory).map_err(|e| e.to_string())?;
-            let _ = self
-                .log_bytes
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
-                    Some(v.saturating_sub(size))
-                });
+            if expired && category == "logs" {
+                expired_runs.push(id);
+            }
+        }
+        if !expired_runs.is_empty() {
+            self.connection
+                .lock()
+                .map_err(|e| e.to_string())?
+                .execute(
+                    "DELETE FROM runs WHERE id IN (SELECT value FROM json_each(?1))",
+                    [serde_json::to_string(&expired_runs).map_err(|e| e.to_string())?],
+                )
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -500,6 +525,7 @@ impl Store {
             tree_size(&self.root.join("logs")) + tree_size(&self.root.join("install-logs")),
             Ordering::SeqCst,
         );
+        *self.next_cleanup.lock().map_err(|e| e.to_string())? = Instant::now();
         Ok(())
     }
     pub fn prune_backups(&self) -> AppResult<()> {
@@ -593,6 +619,73 @@ pub fn safe_owned_directory(root: &Path, path: &Path) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retention_removes_finished_history_with_or_without_logs_and_spares_active_runs() {
+        let root = std::env::temp_dir().join(format!("rscripto-history-{}", new_id()));
+        let store = Store::open(root.clone()).unwrap();
+        let old = (chrono::Utc::now() - chrono::Duration::days(2)).to_rfc3339();
+        let save = |date: &str, finished: bool, with_log: bool| {
+            let id = new_id();
+            let run = Run {
+                id: id.clone(),
+                script_id: None,
+                script_name: "history".into(),
+                script_path: String::new(),
+                runtime_path: String::new(),
+                run_mode: "terminal".into(),
+                state: if finished { "succeeded" } else { "running" }.into(),
+                reason: None,
+                root_exit_code: None,
+                started_at: date.into(),
+                finished_at: finished.then(|| date.into()),
+                log_truncated: false,
+                plan_redacted: serde_json::Value::Null,
+            };
+            store.save_run(&run).unwrap();
+            if with_log {
+                let dir = root.join("logs").join(&id);
+                fs::create_dir(&dir).unwrap();
+                fs::write(dir.join("output.bin"), b"log").unwrap();
+                assert!(store.reserve_log_bytes(3, 100));
+            }
+            id
+        };
+        let expired = save(&old, true, true);
+        let missing = save(&old, true, false);
+        let running = save(&old, false, true);
+        let recent = save(&now(), true, true);
+        store.cleanup_logs().unwrap();
+        assert_eq!(store.load_runs().unwrap().len(), 4);
+        store
+            .save_settings(&Settings {
+                retention_days: 1,
+                ..Settings::default()
+            })
+            .unwrap();
+        assert!(!root.join("logs").join(&expired).exists());
+        for id in [&expired, &missing] {
+            assert!(store.get::<Run>("runs", id).unwrap().is_none());
+        }
+        for id in [&running, &recent] {
+            assert!(store.get::<Run>("runs", id).unwrap().is_some());
+            assert!(root.join("logs").join(id).is_dir());
+        }
+        assert_eq!(store.log_bytes.load(Ordering::SeqCst), 6);
+        // Quota pressure alone removes log files, not unexpired history.
+        assert!(store.reserve_log_bytes(2, 5));
+        assert!(!root.join("logs").join(&recent).exists());
+        assert!(root.join("logs").join(&running).is_dir());
+        assert_eq!(store.load_runs().unwrap().len(), 2);
+        let due = save(&old, true, false);
+        store.cleanup_if_due().unwrap();
+        assert!(store.get::<Run>("runs", &due).unwrap().is_some());
+        *store.next_cleanup.lock().unwrap() = Instant::now();
+        store.cleanup_if_due().unwrap();
+        assert!(store.get::<Run>("runs", &due).unwrap().is_none());
+        drop(store);
+        assert_eq!(root.parent(), Some(std::env::temp_dir().as_path()));
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn backup_retention_keeps_three_owned_files_and_preserves_other_files() {
         let root = std::env::temp_dir().join(format!("rscripto-retention-{}", new_id()));

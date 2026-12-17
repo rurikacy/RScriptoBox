@@ -3,5 +3,5 @@
   "identifier": "main",
   "description": "Only the bundled main window may manage local scripts",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "allow-toolbox"]
+  "permissions": ["core:default", "core:window:allow-set-theme", "dialog:allow-open", "dialog:allow-save", "allow-toolbox"]
 }

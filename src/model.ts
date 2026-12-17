@@ -75,6 +75,35 @@ export function filterScripts(scripts: Script[], search: string, kind: string, t
     && (!kind || s.kind === kind) && (!tag || s.tags.includes(tag)) && (!favorite || s.favorite)
     && (!fileState || s.exists === (fileState === 'exists')));
 }
+export function parseTags(text: string): string[] {
+  return [...new Set(text.split(/[,，]/).map(t => t.trim()).filter(Boolean))];
+}
+
+export function libraryRows(scripts: Script[], grouped: boolean, filter: string) {
+  const groups = new Map<string, Script[]>();
+  for (const script of scripts) {
+    const tags = grouped && !filter && script.tags.length ? new Set(script.tags) : [filter];
+    for (const tag of tags) {
+      if (!groups.has(tag)) groups.set(tag, []);
+      groups.get(tag)!.push(script);
+    }
+  }
+  return [...groups].sort(([a], [b]) => a && b ? a.localeCompare(b, 'zh-CN') : Number(!a) - Number(!b))
+    .flatMap(([tag, items]) => items.map(script => ({ tag, script, count: items.length, key: JSON.stringify([tag, script.id]) })));
+}
+
+export function recentScripts(scripts: Script[], runs: Pick<Run, 'scriptId'>[]) {
+  const library = new Map(scripts.map(script => [script.id, script]));
+  const recent: Script[] = [];
+  for (const { scriptId } of runs) {
+    if (!scriptId || !library.has(scriptId)) continue;
+    recent.push(library.get(scriptId)!);
+    library.delete(scriptId);
+    if (recent.length === 10) break;
+  }
+  return recent;
+}
+
 export function limitLog(text: string): string {
   const cut = text.length > 1_000_000 ? text.slice(-1_000_000) : text;
   const lines = cut.split('\n');

@@ -387,6 +387,8 @@ pub fn import(store: &Store, source: &Path) -> AppResult<serde_json::Value> {
         .map_err(|e| e.to_string())?;
         prepare(&mut manifest, store, &temp.join("data"))?;
         let staged = Store::open(temp.join("validation"))?;
+        // Saving settings prunes history. The log directories are not in this staging store.
+        staged.save_settings(&manifest.settings)?;
         for (table, values) in [
             ("scripts", serde_json::to_value(&manifest.scripts)),
             (
@@ -409,7 +411,6 @@ pub fn import(store: &Store, source: &Path) -> AppResult<serde_json::Value> {
                 staged.put(table, id, value)?;
             }
         }
-        staged.save_settings(&manifest.settings)?;
         staged.backup(&temp.join("incoming.db"))?;
         drop(staged);
         let backup = store
@@ -522,6 +523,12 @@ mod tests {
         let run_id = new_id();
         let run: Run = serde_json::from_value(serde_json::json!({"id":run_id,"scriptId":script.id,"scriptName":script.name,"scriptPath":script.path,"runtimePath":"C:\\Windows\\System32\\cmd.exe","runMode":"terminal","state":"succeeded","reason":null,"rootExitCode":0,"startedAt":now(),"finishedAt":now(),"logTruncated":false,"planRedacted":{}})).unwrap();
         first.save_run(&run).unwrap();
+        let mut expired = run.clone();
+        expired.id = new_id();
+        expired.started_at = "2000-01-01T00:00:00Z".into();
+        expired.finished_at = Some(expired.started_at.clone());
+        first.save_run(&expired).unwrap();
+        fs::create_dir(first.root.join("logs").join(&expired.id)).unwrap();
         fs::create_dir(first.root.join("logs").join(&run_id)).unwrap();
         fs::write(
             first.root.join("logs").join(&run_id).join("output.bin"),
@@ -532,6 +539,9 @@ mod tests {
         export(&first, &package).unwrap();
         let second = std::sync::Arc::new(Store::open(root.join("second")).unwrap());
         import(&second, &package).unwrap();
+        second.cleanup_if_due().unwrap();
+        assert!(!second.root.join("logs").join(&expired.id).exists());
+        assert_eq!(second.load_runs().unwrap().len(), 1);
         crate::runtimes::RuntimeService::new(second.clone())
             .discover()
             .unwrap();

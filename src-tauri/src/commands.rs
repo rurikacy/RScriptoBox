@@ -1,5 +1,5 @@
 use crate::{
-    library,
+    desktop, library,
     models::*,
     package,
     runner::Runner,
@@ -12,7 +12,6 @@ use std::{
     io::Write,
     path::Path,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -30,10 +29,10 @@ pub struct AppState {
     pub store: Arc<Store>,
     pub runner: Arc<Runner>,
     pub runtimes: Arc<RuntimeService>,
-    gate: Arc<Mutex<()>>,
+    pub(crate) gate: Arc<Mutex<()>>,
     portable: bool,
 }
-async fn work<T: Send + 'static>(
+pub(crate) async fn work<T: Send + 'static>(
     f: impl FnOnce() -> AppResult<T> + Send + 'static,
 ) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(f)
@@ -45,7 +44,7 @@ fn script(store: &Store, id: &str) -> AppResult<Script> {
         .get("scripts", id)?
         .ok_or("SCRIPT_MISSING: 脚本不存在".into())
 }
-fn idle(state: &AppState) -> AppResult<()> {
+pub(crate) fn idle(state: &AppState) -> AppResult<()> {
     if state.runner.active_count() > 0 {
         return Err("ENVIRONMENT_BUSY: 请先结束活动脚本任务".into());
     }
@@ -159,6 +158,14 @@ async fn edit_script(state: State<'_, AppState>, id: String) -> AppResult<()> {
         let s = script(&store, &id)?;
         library::require_workspace_copy(&store, &s)?;
         let path = library::local_path(&s.path, true)?;
+        let preferences = desktop::Preferences::load(&store.root);
+        if let Some(editor) = preferences.editor_path()? {
+            return std::process::Command::new(editor)
+                .arg(path)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("EDITOR_UNAVAILABLE: 无法启动编辑器：{e}"));
+        }
         let wide: Vec<u16> = path
             .to_string_lossy()
             .encode_utf16()
@@ -176,10 +183,7 @@ async fn edit_script(state: State<'_, AppState>, id: String) -> AppResult<()> {
             )
         };
         if result.0 as isize <= 32 {
-            Err(
-                "EDITOR_UNAVAILABLE: 没有可用的 edit 编辑关联，请在系统中配置编辑器；未执行该脚本"
-                    .into(),
-            )
+            Err("EDITOR_UNAVAILABLE: 没有可用的系统编辑关联，请在偏好设置中选择文本编辑器".into())
         } else {
             Ok(())
         }
@@ -294,9 +298,12 @@ async fn ack_run_output(state: State<'_, AppState>, id: String, seq: u64) -> App
 }
 #[tauri::command]
 async fn list_runs(state: State<'_, AppState>) -> AppResult<Vec<Run>> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     work(move || {
-        let mut runs = store.load_runs()?;
+        if let Ok(_gate) = state.gate.try_lock() {
+            state.store.cleanup_if_due()?;
+        }
+        let mut runs = state.store.load_runs()?;
         runs.sort_by(|a, b| b.started_at.cmp(&a.started_at));
         Ok(runs)
     })
@@ -620,59 +627,127 @@ fn startup_error(error: impl std::fmt::Display, directory: Option<&Path>) -> ! {
 
 pub fn launch() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(window)=app.get_webview_window("main"){let _=window.show();let _=window.set_focus();}}))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            desktop::show_main(app)
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(|app|{
-            let executable=std::env::current_exe().unwrap_or_else(|error|startup_error(error,None));
-            let portable=executable.parent().unwrap_or(Path::new(".")).join("portable.flag").is_file()
-                || std::env::args().any(|v|v=="--portable");
-            let root=if portable {executable.parent().unwrap().join("data")}else{app.path().app_local_data_dir().unwrap_or_else(|error|startup_error(error,None))};
+        .setup(|app| {
+            let executable =
+                std::env::current_exe().unwrap_or_else(|error| startup_error(error, None));
+            let portable = executable
+                .parent()
+                .unwrap_or(Path::new("."))
+                .join("portable.flag")
+                .is_file()
+                || std::env::args().any(|v| v == "--portable");
+            let root = if portable {
+                executable.parent().unwrap().join("data")
+            } else {
+                app.path()
+                    .app_local_data_dir()
+                    .unwrap_or_else(|error| startup_error(error, None))
+            };
             // Tauri panics on setup-hook errors, so report data failures here before returning.
-            let store=Arc::new(Store::open(root.clone()).unwrap_or_else(|error|startup_error(error,Some(&root))));
-            let runner=Arc::new(Runner::new(store.clone()));
-            let runtimes=Arc::new(RuntimeService::new(store.clone()));
-            app.manage(AppState{store,runner,runtimes:runtimes.clone(),gate:Arc::new(Mutex::new(())),portable});
-            std::thread::spawn(move||{let _=runtimes.discover();});
-            if let Some(window)=app.get_webview_window("main") {
-                if let Ok(Some(monitor))=window.current_monitor() {
-                    let area=monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
-                    let _=window.set_size(initial_window_size(area.width,area.height));
-                    let _=window.center();
+            let store = Arc::new(
+                Store::open(root.clone()).unwrap_or_else(|error| startup_error(error, Some(&root))),
+            );
+            let runner = Arc::new(Runner::new(store.clone()));
+            let runtimes = Arc::new(RuntimeService::new(store.clone()));
+            app.manage(AppState {
+                store,
+                runner,
+                runtimes: runtimes.clone(),
+                gate: Arc::new(Mutex::new(())),
+                portable,
+            });
+            if let Err(error) = desktop::ensure_tray(app.handle()) {
+                app.dialog()
+                    .message(format!("无法创建托盘图标：{error}"))
+                    .show(|_| {});
+            }
+            std::thread::spawn(move || {
+                let _ = runtimes.discover();
+            });
+            if let Some(window) = app.get_webview_window("main") {
+                if let Ok(Some(monitor)) = window.current_monitor() {
+                    let area = monitor
+                        .work_area()
+                        .size
+                        .to_logical::<f64>(monitor.scale_factor());
+                    let _ = window.set_size(initial_window_size(area.width, area.height));
+                    let _ = window.center();
                 }
             }
             Ok(())
         })
-        .on_window_event(|window,event|{
-            if let tauri::WindowEvent::CloseRequested{api,..}=event {
-                let Some(state)=window.try_state::<AppState>() else {return;};
-                let state=state.inner().clone();
-                let active=state.runner.active_count()>0;
-                let installing=state.runtimes.has_mutation_lock().unwrap_or(true);
-                if active||installing {
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let Some(state) = window.try_state::<AppState>() else {
+                    return;
+                };
+                if window.label() == "main"
+                    && desktop::Preferences::load(&state.store.root).close_to_tray
+                {
                     api.prevent_close();
-                    let app=window.app_handle().clone();
-                    let message=if installing {"存在正在安装或待复检的环境。退出后安装可能继续，下次启动仍需复检。活动脚本将强制停止。是否退出？"}else{"仍有脚本运行。退出会强制结束任务树，脚本的数据写入可能中断。是否退出？"};
-                    window.dialog().message(message).title("退出 RScriptoBox").kind(MessageDialogKind::Warning)
-                        .buttons(MessageDialogButtons::OkCancel).show(move|confirmed|{
-                            if confirmed {state.runner.stop_all();std::thread::spawn(move||{
-                                for _ in 0..100 {if state.runner.active_count()==0 {app.exit(0);return;}std::thread::sleep(Duration::from_millis(100));}
-                                app.dialog().message("任务尚未完成停止，请检查任务状态后重试退出。").title("等待任务停止").show(|_|{});
-                            });}
-                        });
+                    if let Err(error) =
+                        desktop::ensure_tray(window.app_handle()).and_then(|_| window.hide())
+                    {
+                        window
+                            .dialog()
+                            .message(format!("无法最小化到托盘：{error}"))
+                            .show(|_| {});
+                    }
+                } else if desktop::confirm_busy_exit(window.app_handle(), &state) {
+                    api.prevent_close();
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_scripts,add_scripts,update_script,remove_script,relocate_script,open_script_location,edit_script,
-            run_script,stop_run,write_terminal_input,resize_terminal,ack_run_output,list_runs,read_run_log,export_run_log,list_runtimes,refresh_runtimes,register_runtime,
-            list_environments,plan_runtime_install,start_runtime_install,list_install_jobs,read_install_log,cancel_runtime_install,recheck_install,
-            create_python_environment,install_requirements,get_settings,update_settings,backup_database,restore_database,
-            list_local_copies,maintain_local_copies,export_data_package,import_data_package,
-            app_info,open_data_directory,open_official_page
+            desktop::get_desktop_preferences,
+            desktop::update_desktop_preferences,
+            list_scripts,
+            add_scripts,
+            update_script,
+            remove_script,
+            relocate_script,
+            open_script_location,
+            edit_script,
+            run_script,
+            stop_run,
+            write_terminal_input,
+            resize_terminal,
+            ack_run_output,
+            list_runs,
+            read_run_log,
+            export_run_log,
+            list_runtimes,
+            refresh_runtimes,
+            register_runtime,
+            list_environments,
+            plan_runtime_install,
+            start_runtime_install,
+            list_install_jobs,
+            read_install_log,
+            cancel_runtime_install,
+            recheck_install,
+            create_python_environment,
+            install_requirements,
+            get_settings,
+            update_settings,
+            backup_database,
+            restore_database,
+            list_local_copies,
+            maintain_local_copies,
+            export_data_package,
+            import_data_package,
+            crate::webdav::webdav_sync,
+            app_info,
+            open_data_directory,
+            open_official_page
         ])
         .run(tauri::generate_context!())
-        .unwrap_or_else(|error|startup_error(error,None));
+        .unwrap_or_else(|error| startup_error(error, None));
 }
 
 #[cfg(test)]
