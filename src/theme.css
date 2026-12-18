@@ -172,8 +172,9 @@
 .run-metadata b{font-weight:500;color:var(--text)}
 .log-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:var(--panel);border-block:1px solid var(--border);padding:4px 8px}
 .log-toolbar select{font-size:.875rem;padding:5px}
-.terminal-output,.interactive-terminal{flex:1;min-height:180px;min-width:0;background:var(--terminal);padding:8px;overflow:hidden}
-.terminal-output{overflow:auto;color:var(--text)}
+.terminal-output,.interactive-terminal{flex:1;min-height:180px;min-width:0;padding:8px;overflow:hidden}
+.terminal-output{overflow:auto;background:var(--terminal);color:var(--text)}
+.interactive-terminal{background:#000;color:#fff;color-scheme:dark}
 .terminal-output pre{font:1rem/1.5 "Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .terminal-placeholder{height:100%;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--muted);font-size:.875rem}
 .interactive-terminal .xterm{height:100%}

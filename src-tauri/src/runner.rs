@@ -144,6 +144,12 @@ fn plan(
         .map(|v| resolve(v, secrets))
         .collect::<AppResult<_>>()?;
     let mut environment: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    if script.run_mode == "terminal" {
+        // Advertise the embedded terminal, independent of the shell that launched the app.
+        environment.retain(|key, _| !key.to_string_lossy().eq_ignore_ascii_case("NO_COLOR"));
+        set_env(&mut environment, "TERM", "xterm-256color");
+        set_env(&mut environment, "COLORTERM", "truecolor");
+    }
     let python = matches!(script.kind.as_str(), "python" | "py");
     if python && script.run_mode == "captured" {
         set_env(&mut environment, "PYTHONIOENCODING", "utf-8");
@@ -1317,6 +1323,49 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(30));
         }
+    }
+    #[test]
+    fn terminal_advertises_color_unless_script_opts_out() {
+        let (root, store, runner, mut script, runtime) = setup("echo.py");
+        script.run_mode = "terminal".into();
+        fs::write(
+            &script.path,
+            r#"import os
+if os.getenv('TERM') == 'xterm-256color' and 'NO_COLOR' not in os.environ:
+    print('\x1b[31;44mCOLOR\x1b[0m')
+else:
+    print('PLAIN')
+"#,
+        )
+        .unwrap();
+        script.trusted_hash = Some(entry_hash(Path::new(&script.path)).unwrap());
+        for opt_out in [false, true] {
+            if opt_out {
+                script
+                    .env
+                    .insert("no_color".into(), InputValue::Text("1".into()));
+            }
+            let id = runner
+                .start(
+                    script.clone(),
+                    runtime.clone(),
+                    Settings::default(),
+                    BTreeMap::new(),
+                    None,
+                )
+                .unwrap();
+            assert_eq!(finished(&store, &id).state, "succeeded");
+            let raw = runner.read_log(&id, 0, "utf-8", MIB as usize).unwrap().text;
+            if opt_out {
+                assert!(raw.contains("PLAIN"), "{raw:?}");
+            } else {
+                assert!(
+                    raw.contains("COLOR") && raw.contains("\x1b[31") && raw.contains("44m"),
+                    "{raw:?}"
+                );
+            }
+        }
+        cleanup(root, store, runner);
     }
     #[test]
     fn real_terminal_python_unicode_secret_input_resize_and_ctrl_c() {

@@ -9,7 +9,7 @@
     <img alt="Platform" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-7856C7" />
     <img alt="Project License" src="https://img.shields.io/badge/License-Unlicense-0F766E" />
   </p>
-  <p><strong><a href="https://github.com/rurikacy/RScriptoBox/releases/download/v1.0.0/RScriptoBox-1.0.0-windows-x64-portable.zip">下载 v1.0.0 · Windows x64</a> · <a href="docs/releases/v1.0.0.md">更新说明</a></strong></p>
+  <p><strong><a href="https://github.com/rurikacy/RScriptoBox/releases/download/v1.0.1/RScriptoBox-1.0.1-windows-x64-portable.zip">下载 v1.0.1 · Windows x64</a> · <a href="docs/releases/v1.0.1.md">更新说明</a></strong></p>
   <p>by <a href="https://github.com/rurikacy">Rurikacy</a> · <a href="README_EN.md">English</a></p>
   <p><a href="#-界面预览">界面预览</a> · <a href="#-快速开始">快速开始</a> · <a href="#-源码构建">源码构建</a> · <a href="SUPPORT.md">使用支持</a></p>
 </div>
@@ -63,7 +63,7 @@
 
 ## 📥 快速开始
 
-1. 从 [Releases](https://github.com/rurikacy/RScriptoBox/releases/tag/v1.0.0) 下载 `RScriptoBox-1.0.0-windows-x64-portable.zip`。
+1. 从 [Releases](https://github.com/rurikacy/RScriptoBox/releases/tag/v1.0.1) 下载 `RScriptoBox-1.0.1-windows-x64-portable.zip`。
 2. 将三个文件一起解压到可写的本地目录，保留 `RScriptoBox.exe` 旁的 `WebView2Loader.dll` 和 `portable.flag`，双击 EXE 启动。
 3. 在 **环境中心** 检测已有解释器，缺失时查看安装计划，或手动登记实际解释器路径。
 4. 在 **脚本库** 添加脚本，打开 **配置** 绑定运行环境，再点击 **运行脚本**。
@@ -79,6 +79,8 @@ CMD 与 Windows PowerShell 5.1 属于系统组件，应用只检测、不替换�
 
 每个参数单独填写，空参数会保留。首次运行或脚本内容变更后需要确认信任。点击内置终端即可键入，Ctrl+C 交给脚本处理，**强制停止** 则结束受控任务树。查看运行中的日志回放时，先点击 **返回实时** 才能输入。
 
+亮色和暗色界面下，内置终端都默认黑底白字。实时输出和日志回放会显示脚本指定的文字颜色和背景色。
+
 终端使用 UTF-8，合并 stdout / stderr；日志导出保留终端控制序列，复制按钮提供当前屏幕和滚动缓冲的纯文本。密码是否隐藏取决于脚本采用的输入方法，普通输入回显可能进入日志。
 
 在每个脚本的 **执行配置** 中可关闭 **子进程随任务托管**，用于启动资源管理器等常驻程序。关闭后只等待脚本主进程，停止、超时和应用退出均不通过任务 Job 清理子进程；共享内置终端的子进程仍可能随终端关闭而退出，需要持续运行时请使用独立窗口或脱离终端启动。旧配置默认保持开启。
@@ -93,15 +95,15 @@ CMD 与 Windows PowerShell 5.1 属于系统组件，应用只检测、不替换�
 
 ### 升级与跨设备使用
 
-**请在首次启动前备份旧版目录。** 1.0.0 会按你已设定的保留时间，清理已结束任务的过期历史和日志。
+**请在首次启动前备份旧版目录。** 1.0.1 会按你已设定的保留时间，清理已结束任务的过期历史和日志。
 
 - **同机升级：** 结束任务与环境安装，退出所有实例，备份整个旧目录。原位替换新版 EXE，若压缩包内有 `WebView2Loader.dll` 请一并复制，保留 `portable.flag` 与完整 `data`，避免已有 venv 路径变化。也可在新版首次启动前复制整个旧 `data` 到新版 EXE 旁，不要合并两个已有数据目录。
-- **换设备（推荐 ZIP）：** v0.2.0 用户先升级到 v1.0.0；在旧设备“偏好设置 → 导出数据包”保存 ZIP 到 `data` 之外，在新设备 v1.0.0 中导入。导入会替换目标数据，不是合并；替换前自动在 `data` 上级目录保存完整 ZIP 备份。
+- **换设备（推荐 ZIP）：** v0.2.0 用户先升级到 v1.0.1；在旧设备“偏好设置 → 导出数据包”保存 ZIP 到 `data` 之外，在新设备 v1.0.1 中导入。导入会替换目标数据，不是合并；替换前自动在 `data` 上级目录保存完整 ZIP 备份。
 - **迁移后检查：** 重新检测或登记解释器、按需重新绑定并重建 Python venv。ZIP 导入的原始入口文件放入 `data/originals`；外部工作目录会清空，绝对路径参数及外部关联资源需自行调整。首次运行需重新确认信任。
 - **直接复制：** 两端退出后也可复制整个便携目录（含完整 `data`），但不会自动收集 `data` 之外的原始文件或关联资源；解释器、外部路径和 venv 仍需配置。
 - **旧版与备份：** 旧数据库备份后升级至 schema 3，不要用 v0.2.0 打开升级后的 `data`。回退须恢复升级前的完整目录备份。数据库备份仅含配置和记录，不能代替完整 `data` 或 ZIP 数据包。
 
-完整步骤与本次变更见 [v1.0.0 中英文发布说明](docs/releases/v1.0.0.md)。数据包可能含脚本与日志敏感内容，请妥善保管。
+完整步骤与本次变更见 [v1.0.1 中英文发布说明](docs/releases/v1.0.1.md)。数据包可能含脚本与日志敏感内容，请妥善保管。
 
 没有 `portable.flag` 时，应用默认使用当前用户应用数据目录；`--portable` 参数也能启用便携模式。常见问题与数据库恢复步骤见 [使用支持](SUPPORT.md)。
 

@@ -1,4 +1,4 @@
-RScriptoBox 1.0.0 — Third-party notices / 第三方声明
+RScriptoBox 1.0.1 — Third-party notices / 第三方声明
 
 Project-owned source, documentation and application icons use The Unlicense
 (see LICENSE). This does not relicense third-party code, libraries or UI icons.

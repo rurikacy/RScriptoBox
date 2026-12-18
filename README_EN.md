@@ -9,7 +9,7 @@
     <img alt="Platform" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-7856C7" />
     <img alt="Project License" src="https://img.shields.io/badge/License-Unlicense-0F766E" />
   </p>
-  <p><strong><a href="https://github.com/rurikacy/RScriptoBox/releases/download/v1.0.0/RScriptoBox-1.0.0-windows-x64-portable.zip">Download v1.0.0 · Windows x64</a> · <a href="docs/releases/v1.0.0.md">Release notes</a></strong></p>
+  <p><strong><a href="https://github.com/rurikacy/RScriptoBox/releases/download/v1.0.1/RScriptoBox-1.0.1-windows-x64-portable.zip">Download v1.0.1 · Windows x64</a> · <a href="docs/releases/v1.0.1.md">Release notes</a></strong></p>
   <p>by <a href="https://github.com/rurikacy">Rurikacy</a> · <a href="README.md">简体中文</a></p>
   <p><a href="#-screenshots">Screenshots</a> · <a href="#-quick-start">Quick start</a> · <a href="#-building-from-source">Build</a> · <a href="SUPPORT.md">Support</a></p>
 </div>
@@ -63,7 +63,7 @@ The application has light and dark themes with purple accents and ships as a por
 
 ## 📥 Quick Start
 
-1. Download `RScriptoBox-1.0.0-windows-x64-portable.zip` from [Releases](https://github.com/rurikacy/RScriptoBox/releases/tag/v1.0.0).
+1. Download `RScriptoBox-1.0.1-windows-x64-portable.zip` from [Releases](https://github.com/rurikacy/RScriptoBox/releases/tag/v1.0.1).
 2. Extract all three files into a writable folder. Keep `WebView2Loader.dll` and `portable.flag` beside `RScriptoBox.exe` and launch the EXE.
 3. Open **环境中心** (Runtime center) to detect interpreters, review an installation plan, or register an interpreter path manually.
 4. Add a script in **脚本库** (Script library), bind a runtime in **配置** (Configure), then select **运行脚本** (Run script).
@@ -79,6 +79,8 @@ CMD and Windows PowerShell 5.1 are system components; the application detects bu
 
 Enter arguments separately; empty arguments are preserved. A script needs trust confirmation before its first run and after content changes. Click the built-in terminal to type. Ctrl+C is handled by the script; **强制停止** (Force stop) terminates the managed process tree. Select **返回实时** (Return to live) before typing while viewing a running task's saved log.
 
+The built-in terminal defaults to white text on black in both themes. Live output and log replay honor the foreground and background colors set by scripts.
+
 The terminal uses UTF-8 and merges stdout / stderr. Exported logs retain terminal control sequences; the copy button provides plain text from the screen and scrollback buffer. Password hiding depends on the script's input method, and ordinary input echo may be recorded in logs.
 
 Disable **子进程随任务托管** (Manage child processes with task) in each script's **执行配置** (Execution settings) when launching persistent applications such as Explorer. Only the root script is awaited; stop, timeout and application exit do not clean up child processes through the task Job. Children sharing the built-in terminal may still exit when it closes; use a separate window or detach from the terminal for persistent processes. Existing configurations keep child process management enabled.
@@ -93,15 +95,15 @@ In **偏好设置 → WebDAV 同步**, enter the server address, account and app
 
 ### Upgrading and moving
 
-**Back up your portable folder before the first launch.** Version 1.0.0 removes expired history and logs for completed runs using the retention period you already set.
+**Back up your portable folder before the first launch.** Version 1.0.1 removes expired history and logs for completed runs using the retention period you already set.
 
 - **Upgrade on the same device:** finish tasks/installations, exit every instance and back up the entire old directory. Replace the EXE in place and copy the included `WebView2Loader.dll` if present, keeping `portable.flag` and all of `data` to avoid moving venvs. Alternatively, copy the entire old `data` beside a new installation's EXE before first launch; do not merge separate existing data directories.
-- **Move devices (recommended ZIP method):** upgrade v0.2.0 to v1.0.0 first. Use **偏好设置 → 导出数据包** (Preferences → Export data package) on the source, save outside `data`, then import in v1.0.0 on the destination. Import replaces destination data rather than merging; it saves a complete ZIP backup beside `data` first.
+- **Move devices (recommended ZIP method):** upgrade v0.2.0 to v1.0.1 first. Use **偏好设置 → 导出数据包** (Preferences → Export data package) on the source, save outside `data`, then import in v1.0.1 on the destination. Import replaces destination data rather than merging; it saves a complete ZIP backup beside `data` first.
 - **After migration:** detect/register interpreters again, rebind as needed and recreate Python venvs. ZIP import restores original entries under `data/originals` and clears external working directories. Review absolute path arguments and copy external associated resources separately. Confirm script trust again before first execution.
 - **Direct copy alternative:** exit both applications and copy the entire portable directory, including all of `data`. Originals/resources outside `data` are not collected; interpreters, external paths and venvs still need configuration.
 - **Older data and backups:** the old database is backed up and upgraded to schema 3. Do not open upgraded data with v0.2.0; downgrading requires the complete pre-upgrade directory backup. Database backups contain settings and records only and do not replace full `data` or ZIP backups.
 
-See the [bilingual v1.0.0 release notes](docs/releases/v1.0.0.md) for full steps and changes. Packages may contain sensitive script/log content; store them securely.
+See the [bilingual v1.0.1 release notes](docs/releases/v1.0.1.md) for full steps and changes. Packages may contain sensitive script/log content; store them securely.
 
 Without `portable.flag`, the app uses the current user's application data directory by default; `--portable` also enables portable mode. See [Support](SUPPORT.md) for troubleshooting and database recovery.
 

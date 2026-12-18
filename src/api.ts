@@ -30,7 +30,7 @@ export const api = {
   runs: () => desktop ? command<Run[]>('list_runs') : Promise.resolve([]),
   installs: () => desktop ? command<InstallJob[]>('list_install_jobs') : Promise.resolve([]),
   settings: () => desktop ? command<Settings>('get_settings') : Promise.resolve({ ...defaults }),
-  info: () => desktop ? command<AppInfo>('app_info') : Promise.resolve({ version: '1.0.0', dataDir: '浏览器预览 · 示例数据', portable: false, elevated: false }),
+  info: () => desktop ? command<AppInfo>('app_info') : Promise.resolve({ version: '1.0.1', dataDir: '浏览器预览 · 示例数据', portable: false, elevated: false }),
   plan: (recipe: string, version: string | null) => command<InstallPlan>('plan_runtime_install', { recipe, version }),
   log: (id: string, cursor: number, encoding: string) => command<LogPage>('read_run_log', { id, cursor, encoding, limit: 131072 }),
   run: (id: string, overrides: Script | null, secretValues: Record<string, string>, event: (value: RunEvent) => void) => {

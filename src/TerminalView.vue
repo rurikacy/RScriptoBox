@@ -6,7 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 import { command } from './api';
 import { droppedFileInput } from './model';
 
-const props = defineProps<{ runId: string; text: string; interactive: boolean; fontSize: number; theme: 'light' | 'dark'; autoScroll: boolean }>();
+const props = defineProps<{ runId: string; text: string; interactive: boolean; fontSize: number; autoScroll: boolean }>();
 const emit = defineEmits<{ error: [message: string] }>();
 const host = ref<HTMLElement>();
 let terminal: Terminal | undefined;
@@ -51,19 +51,8 @@ async function send(data: string) {
   } catch (error) { pending = []; if (!disposed) emit('error', String(error)); }
   finally { sending = false; }
 }
-const palettes = {
-  dark: { background: '#141414', foreground: '#e5e5e5', cursor: '#b69cff', selectionBackground: '#57447d', black: '#262626', red: '#f38b98', green: '#90d6aa', yellow: '#efd28c', blue: '#93b9f7', magenta: '#c0a2f3', cyan: '#86d3dd', white: '#e4e7ef' },
-  light: {
-    background: '#ffffff', foreground: '#272430', cursor: '#7040bd', selectionBackground: '#ded2fa',
-    black: '#23212a', red: '#b12545', green: '#087546', yellow: '#865400', blue: '#2159aa',
-    magenta: '#773bbb', cyan: '#006b7c', white: '#646174', brightBlack: '#6b6779', brightRed: '#c22454',
-    brightGreen: '#037541', brightYellow: '#975600', brightBlue: '#334bc3', brightMagenta: '#9532a0',
-    brightCyan: '#007286', brightWhite: '#45414f',
-  },
-};
-watch(() => props.theme, value => { if (terminal) terminal.options.theme = palettes[value]; });
 onMounted(() => {
-  terminal = new Terminal({ fontSize: props.fontSize, fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace', lineHeight: 1.2, cursorBlink: props.interactive, disableStdin: !props.interactive, scrollback: 10000, screenReaderMode: true, theme: palettes[props.theme] });
+  terminal = new Terminal({ fontSize: props.fontSize, fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace', lineHeight: 1.2, cursorBlink: props.interactive, disableStdin: !props.interactive, scrollback: 10000, screenReaderMode: true, theme: { background: '#000000', foreground: '#ffffff', cursor: '#ffffff' } });
   // Script output must not open browser windows through OSC 8 links.
   terminal.options.linkHandler = { activate: () => {} };
   terminal.loadAddon(fit);

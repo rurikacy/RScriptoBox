@@ -1,6 +1,6 @@
 [package]
 name = "rscripto-box"
-version = "1.0.0"
+version = "1.0.1"
 description = "A lightweight Windows script toolbox"
 edition = "2021"
 license = "Unlicense"

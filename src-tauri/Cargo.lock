@@ -3003,7 +3003,7 @@ dependencies = [
 
 [[package]]
 name = "rscripto-box"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "encoding_rs",
